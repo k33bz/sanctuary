@@ -2,7 +2,7 @@ name: forgejo-parity
 
 # Forgejo is the source of truth; GitHub is a mirror (see forgejo-ci.yml). Every commit Forgejo
 # verifies and mirrors carries a "forgejo/compat-gate" commit status, posted by
-# scripts/github_report.py. A main/26.2/26.1 head WITHOUT that status either was committed directly
+# scripts/github_report.py. A main/26.3/26.2/26.1 head WITHOUT that status either was committed directly
 # on GitHub (nothing reconciles it back, so the two diverge) or Forgejo hasn't reported yet.
 # This badge goes red for the first and says which branch and commit.
 #
@@ -39,7 +39,7 @@ jobs:
                   return json.load(r)
           bad = []
           out = ["| Branch | Head | Forgejo |", "|---|---|---|"]
-          for branch in ("main", "26.2", "26.1"):
+          for branch in ("main", "26.3", "26.2", "26.1"):
               try:
                   sha = get(f"/repos/{repo}/commits/{branch}")["sha"]
               except urllib.error.HTTPError as e:

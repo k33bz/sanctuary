@@ -10,7 +10,11 @@
       "then_run": "sanctuary:overworld/surface",
       "type": "minecraft:condition"
     },
-    "sanctuary:overworld/underground"
+    "sanctuary:overworld/underground",
+    {
+      "result_state": "minecraft:stone",
+      "type": "minecraft:block"
+    }
   ],
   "type": "minecraft:sequence"
 }

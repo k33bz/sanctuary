@@ -3,7 +3,6 @@
     "min_y": -64,
     "height": 384
   },
-  "default_block": "minecraft:stone",
   "default_fluid": "minecraft:water",
   "noise_router": {
     "temperature": "sanctuary:overworld/temperature",
@@ -111,31 +110,31 @@
   "debug_functions": [
     {
       "function": "sanctuary:overworld/final_density",
-      "label": "N"
+      "label": "Final Density"
     },
     {
       "function": "sanctuary:overworld/temperature",
-      "label": "T"
+      "label": "Temperature"
     },
     {
       "function": "sanctuary:overworld/vegetation",
-      "label": "V"
+      "label": "Vegetation"
     },
     {
       "function": "sanctuary:overworld/continents",
-      "label": "C"
+      "label": "Continents"
     },
     {
       "function": "sanctuary:overworld/erosion",
-      "label": "E"
+      "label": "Erosion"
     },
     {
       "function": "sanctuary:overworld/depth",
-      "label": "D"
+      "label": "Depth"
     },
     {
       "function": "sanctuary:overworld/ridges",
-      "label": "W"
+      "label": "Ridges"
     },
     {
       "function": {
@@ -157,11 +156,11 @@
         "right": -3.0,
         "type": "minecraft:mul"
       },
-      "label": "PV"
+      "label": "Peaks/Valleys"
     },
     {
       "function": "sanctuary:overworld/preliminary_surface_level",
-      "label": "PS"
+      "label": "Prelim Surface"
     }
   ],
   "material_rule": "sanctuary:overworld"

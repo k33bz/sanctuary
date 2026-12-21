@@ -4,7 +4,7 @@
 [![gmc101 → 26.3](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/k33bz/sanctuary/badges/modpack-26.3.json&style=flat-square)](https://github.com/k33bz/sanctuary/actions/workflows/modpack.yml)
 [![forgejo parity](https://img.shields.io/github/actions/workflow/status/k33bz/sanctuary/forgejo-parity.yml?label=forgejo%20parity&style=flat-square)](https://github.com/k33bz/sanctuary/actions/workflows/forgejo-parity.yml)
 
-**Minecraft 26.3** · [`main`](../../tree/main)<br>
+**Minecraft 26.4.1** · [`main`](../../tree/main)<br>
 [![build](https://img.shields.io/github/actions/workflow/status/k33bz/sanctuary/build.yml?branch=main&label=build&style=flat-square)](https://github.com/k33bz/sanctuary/actions/workflows/build.yml?query=branch%3Amain)
 [![sanctuary](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/k33bz/sanctuary/badges/main/mod.json&label=sanctuary&style=flat-square)](https://github.com/k33bz/sanctuary/actions/workflows/build.yml?query=branch%3Amain)
 [![loader](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/k33bz/sanctuary/badges/main/loader.json&label=loader&style=flat-square)](https://github.com/k33bz/sanctuary/actions/workflows/build.yml?query=branch%3Amain)
@@ -43,7 +43,8 @@ you carve out of the wilds — and defend, fuel, and one day get buried in.
 
 | Minecraft | Branch | Fabric API | Notes |
 |---|---|---|---|
-| 26.3 | [`main`](../../tree/main) | 0.161.0+26.3 | active development; Flan 1.12.8.b |
+| 26.4.1 | [`main`](../../tree/main) | 0.170.0+26.4.1 | active development; no Flan build for 26.4.1 yet |
+| 26.3 | [`26.3`](../../tree/26.3) | 0.161.0+26.3 | backports; Flan 1.12.8.b |
 | 26.2 | [`26.2`](../../tree/26.2) | 0.161.0+26.2 | backports; Flan 1.12.8 (needs fabric-api >= 0.158) |
 | 26.1.x | [`26.1`](../../tree/26.1) | 0.154.0+26.1.2 | live on gmc101; backports |
 

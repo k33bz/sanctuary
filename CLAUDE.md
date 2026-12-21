@@ -4,15 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Sanctuary is a **server-side-only Fabric mod** for Minecraft 26.3 (Java 25). Two intertwined
+Sanctuary is a **server-side-only Fabric mod** for Minecraft 26.4.1 (Java 25). Two intertwined
 economies: XP is a life force (heals, armors, shields, buys back your life) and distance is
 danger (mobs scale with distance from the nearest sanctuary anchor).
 
-Three version lines are kept at FEATURE parity (0.8.12.x on all three; `main` is 0.8.12.2 only
-for the 26.3 port). Version numbers are allowed to diverge when a fix only applies to one
+Four version lines are kept at FEATURE parity (0.8.12.x on all four; `main` is 0.8.12.3 only
+for the 26.4.1 port). Version numbers are allowed to diverge when a fix only applies to one
 Minecraft version:
 
-- **`main`** targets **MC 26.3** (run dir `run263/`).
+- **`main`** targets **MC 26.4.1** (run dir `run264/`).
+- **`26.3`** targets **MC 26.3** (run dir `run263/`), kept for backports.
 - **`26.2`** targets **MC 26.2** (run dir `run262/`), kept for backports.
 - **`26.1`** targets **MC 26.1.2** — this is the line the **live gmc101 server actually runs**,
   so treat it as the deploy branch, not a throwaway backport. See the deploy notes in memory
@@ -29,6 +30,17 @@ Known 26.2→26.3 deltas: `ServerPlayer.drop(stack, bool)` gained a `Prediction`
 `EnderMan` → `Enderman`; `FarmlandBlock.turnToDirt` → instance `turnToBaseBlock`;
 `ChunkGenerator.tryGenerateStructure` lost `SectionPos` and gained `Climate.Sampler`;
 `VanillaRegistries.createLookup()` → `createReloadableLookup(createWorldLookup())`.
+Known 26.3→26.4 deltas (26.4 rewrote the command system): a raw Brigadier argument type in
+`Commands.argument(...)` compiles but fails when the command tree is built ("Invalid argument type"),
+so use Minecraft's wrappers (`StringArgument.word()`, `DoubleArgument.doubleArg()`,
+`IntegerArgument.integer()`, `LongArgument.longArg()`, with the matching `getString`/`getDouble`...);
+`Commands.LEVEL_*` → `CommandPermissionLevels.LEVEL_*`; `SharedSuggestionProvider` is gone, static
+`suggest(...)` helpers are on `SuggestionContext` and a provider must be a `CustomSuggestion`
+(`SuggestionProviders.serverOnly((server, ctx, builder) -> ...)`), not a bare lambda; a bare lambda in
+`requires(...)` is rejected too ("Unsupported predicate": use `Commands.hasPermission` or Fabric's
+`PermissionPredicates`); `ChunkGenerator.tryGenerateStructure` moved to a private static
+`StructureSet.tryGenerateStructure` that returns the `StructureStart` (null = no structure);
+fabric-permissions-api needs 0.7.2; Loom 1.20 needs Gradle 9.9+.
 
 **Parity does NOT extend to `data/sanctuary/worldgen/`.** Those files are namespaced copies of
 vanilla worldgen, and vanilla worldgen types are version-specific, so the two lines must diverge
@@ -54,14 +66,14 @@ test generates gathering-world chunks, which is the check that actually catches 
 ./gradlew test         # JUnit 5 unit tests only
 ./gradlew test --tests "com.k33bz.sanctuary.SurvivalLogicTest"                    # one class
 ./gradlew test --tests "com.k33bz.sanctuary.grave.GraveLifecycleTest.someMethod"  # one method
-./gradlew runServer    # dev server on :25565 (run dir: run263/ on main, run262/ on 26.2, run/ on 26.1)
+./gradlew runServer    # dev server on :25565 (run dir: run264/ on main, run263/ on 26.3, run262/ on 26.2, run/ on 26.1)
 python3 scripts/check_deps.py   # bump dependency pins in-place (CI runs this weekly)
 python3 scripts/check_worldgen.py   # sanctuary worldgen copies vs the MC jar (--write to refresh)
 ```
 
 - **Never point a dev server at another branch's run dir.** A 26.2 server silently upgrades a
   26.1.2 world the moment it opens one, and that upgrade is irreversible. The run dir comes from
-  `devRunDir` at the top of `build.gradle`: `run263/` on `main`, `run262/` on `26.2`, `run/` on `26.1`. That line is
+  `devRunDir` at the top of `build.gradle`: `run264/` on `main`, `run263/` on `26.3`, `run262/` on `26.2`, `run/` on `26.1`. That line is
   deliberately branch-specific, so a cross-branch `git checkout <otherbranch> -- build.gradle`
   clobbers it; both lines silently shared `run262/` that way until 2026-08-19. Re-check
   `devRunDir` after every port. As a backstop, `runServer` refuses to boot when the run dir's

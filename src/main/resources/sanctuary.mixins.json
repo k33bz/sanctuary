@@ -13,6 +13,7 @@
     "PlayerTabNameMixin",
     "LoginGuardMixin",
     "PortalIgnitionMixin",
+    "StructureSetSuppressMixin",
     "StructureSuppressMixin",
     "FeatureSuppressMixin",
     "ExplosionRepairMixin",

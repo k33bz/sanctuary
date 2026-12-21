@@ -1,14 +1,16 @@
 package com.k33bz.sanctuary;
 
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.DoubleArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.CommandPermissionLevels;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.network.chat.Component;
 
 import java.util.LinkedHashMap;
@@ -214,52 +216,52 @@ public final class SanctuaryCommands {
             // Player-level (permission 0): backs the native-dialog menu's feed buttons. Acts only
             // on an anchor within 6 blocks, consuming fuel from the player's own inventory.
             dispatcher.register(Commands.literal("sanctuaryfeed")
-                    .then(Commands.argument("type", StringArgumentType.word())
-                            .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 64))
+                    .then(Commands.argument("type", StringArgument.word())
+                            .then(Commands.argument("count", net.minecraft.commands.arguments.IntegerArgument.integer(0, 64))
                                     .executes(safe(SanctuaryCommands::dialogFeed)))));
             // Player-level (permission 0): backs the respawn-choice dialog's paid options.
             dispatcher.register(Commands.literal("sanctuaryrespawn")
-                    .then(Commands.argument("choice", StringArgumentType.word())
+                    .then(Commands.argument("choice", StringArgument.word())
                             .executes(safe(ctx -> RespawnChoice.applyChoice(
                                     ctx.getSource().getPlayerOrException(),
-                                    StringArgumentType.getString(ctx, "choice"))))));
+                                    StringArgument.getString(ctx, "choice"))))));
             // Player-level (permission 0): backs the respawn picker's "wake at chosen sanctuary"
             // single-option — a free redirect to another of the player's own active anchors.
             dispatcher.register(Commands.literal("sanctuarywake")
-                    .then(Commands.argument("anchorId", StringArgumentType.word())
+                    .then(Commands.argument("anchorId", StringArgument.word())
                             .executes(safe(ctx -> RespawnChoice.wakeAt(
                                     ctx.getSource().getPlayerOrException(),
-                                    StringArgumentType.getString(ctx, "anchorId"))))));
+                                    StringArgument.getString(ctx, "anchorId"))))));
             // Player-level (permission 0): the anchor-rename dialog. Bare form opens the text-input
             // dialog for the nearest owned anchor within 6 blocks; "set <name>" applies it. The
             // owner-or-creative check is enforced server-side here, not just in the dialog.
             dispatcher.register(Commands.literal("sanctuaryrename")
                     .executes(safe(ctx -> anchorRename(ctx, null)))
                     .then(Commands.literal("set")
-                            .then(Commands.argument("name", StringArgumentType.greedyString())
+                            .then(Commands.argument("name", StringArgument.greedyString())
                                     .executes(safe(ctx -> anchorRename(ctx,
-                                            StringArgumentType.getString(ctx, "name")))))));
+                                            StringArgument.getString(ctx, "name")))))));
             // Player-level (permission 0): System 12 repair speed for the nearest OWNED anchor within
             // 6 blocks (or creative). Bare = status; "next" = cycle (the dialog button); or a mode name.
             dispatcher.register(Commands.literal("sanctuaryrepair")
                     .executes(safe(ctx -> anchorRepair(ctx, null)))
-                    .then(Commands.argument("mode", StringArgumentType.word())
-                            .suggests((c, b) -> SharedSuggestionProvider.suggest(
-                                    java.util.List.of("off", "slow", "normal", "fast", "turbo", "next"), b))
-                            .executes(safe(ctx -> anchorRepair(ctx, StringArgumentType.getString(ctx, "mode"))))));
+                    .then(Commands.argument("mode", StringArgument.word())
+                            .suggests(SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(
+                                    java.util.List.of("off", "slow", "normal", "fast", "turbo", "next"), b)))
+                            .executes(safe(ctx -> anchorRepair(ctx, StringArgument.getString(ctx, "mode"))))));
             // Ops: wall-mounted holographic leaderboards for any scoreboard objective.
             dispatcher.register(Commands.literal("sanctuaryboard")
-                    .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                    .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("add")
-                            .then(Commands.argument("objective", StringArgumentType.word())
+                            .then(Commands.argument("objective", StringArgument.word())
                                     .executes(safe(ctx -> StatBoards.create(
                                             ctx.getSource().getPlayerOrException(),
-                                            StringArgumentType.getString(ctx, "objective"), null)))
-                                    .then(Commands.argument("title", StringArgumentType.greedyString())
+                                            StringArgument.getString(ctx, "objective"), null)))
+                                    .then(Commands.argument("title", StringArgument.greedyString())
                                             .executes(safe(ctx -> StatBoards.create(
                                                     ctx.getSource().getPlayerOrException(),
-                                                    StringArgumentType.getString(ctx, "objective"),
-                                                    StringArgumentType.getString(ctx, "title")))))))
+                                                    StringArgument.getString(ctx, "objective"),
+                                                    StringArgument.getString(ctx, "title")))))))
                     .then(Commands.literal("remove")
                             .executes(safe(ctx -> StatBoards.remove(ctx.getSource().getPlayerOrException())))));
             // Player-level: backs the Gravekeeper dialog's summon buttons.
@@ -270,32 +272,32 @@ public final class SanctuaryCommands {
                     // ownership/public/keeper-held/looted/fee/cooldown rules apply unchanged.
                     .then(Commands.literal("claim")
                             .executes(safe(ctx -> graveClaim(ctx, null)))
-                            .then(Commands.argument("id", StringArgumentType.word())
+                            .then(Commands.argument("id", StringArgument.word())
                                     .executes(safe(ctx -> graveClaim(ctx,
-                                            StringArgumentType.getString(ctx, "id"))))))
+                                            StringArgument.getString(ctx, "id"))))))
                     .then(Commands.literal("claimheld")
-                            .then(Commands.argument("id", StringArgumentType.word())
+                            .then(Commands.argument("id", StringArgument.word())
                                     .executes(safe(ctx -> com.k33bz.sanctuary.grave.Graves.claimHeld(
                                             ctx.getSource().getPlayerOrException(),
-                                            StringArgumentType.getString(ctx, "id"), cfg())))))
+                                            StringArgument.getString(ctx, "id"), cfg())))))
                     .then(Commands.literal("summon")
-                            .then(Commands.argument("id", StringArgumentType.word())
+                            .then(Commands.argument("id", StringArgument.word())
                                     .executes(safe(ctx -> com.k33bz.sanctuary.grave.Gravekeeper.summon(
                                             ctx.getSource().getPlayerOrException(),
-                                            StringArgumentType.getString(ctx, "id"))))))
+                                            StringArgument.getString(ctx, "id"))))))
                     // UI-facing grave search backing the Gravekeeper "Search" button (and manual
                     // use): bare = list every grave + position; greedy arg = filter by owner name.
                     // Returns TEXT RESULTS (never "unrecognized command"). Permission 0 so the
                     // dialog button — which runs as the clicking player — can invoke it.
                     .then(Commands.literal("search")
                             .executes(safe(ctx -> graveSearch(ctx, null)))
-                            .then(Commands.argument("query", StringArgumentType.greedyString())
+                            .then(Commands.argument("query", StringArgument.greedyString())
                                     .executes(safe(ctx -> graveSearch(ctx,
-                                            StringArgumentType.getString(ctx, "query"))))))
+                                            StringArgument.getString(ctx, "query"))))))
                     // Ops (level 2): force-clear graves into the nearest keeper hold (loot safe).
                     // Default = wild graves only; "includegraveyard" also does in-yard graves.
                     .then(Commands.literal("clearworld")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .executes(safe(ctx -> clearWorld(ctx, false)))
                             .then(Commands.literal("includegraveyard")
                                     .executes(safe(ctx -> clearWorld(ctx, true)))))
@@ -303,16 +305,16 @@ public final class SanctuaryCommands {
                     // drive the epitaph-fuzz + flora aging without waiting. Bare = the nearest
                     // grave; with an id = that grave.
                     .then(Commands.literal("setage")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
-                            .then(Commands.argument("days", DoubleArgumentType.doubleArg(0, 100000))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                            .then(Commands.argument("days", DoubleArgument.doubleArg(0, 100000))
                                     .executes(safe(ctx -> graveSetAge(ctx, null)))
-                                    .then(Commands.argument("id", StringArgumentType.word())
+                                    .then(Commands.argument("id", StringArgument.word())
                                             .executes(safe(ctx -> graveSetAge(ctx,
-                                                    StringArgumentType.getString(ctx, "id")))))))
+                                                    StringArgument.getString(ctx, "id")))))))
                     // Ops (level 2): debug — run the default-keeper check on demand (normally fires
                     // on SERVER_STARTED). Lets tests drive it without a server restart.
                     .then(Commands.literal("defaultkeeper")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .executes(safe(ctx -> {
                                 com.k33bz.sanctuary.grave.Graves.ensureDefaultKeeper(
                                         ctx.getSource().getServer());
@@ -323,7 +325,7 @@ public final class SanctuaryCommands {
                     // Ops (level 2): debug — run the wild-flora migration on demand (normally fires
                     // on SERVER_STARTED). Lets tests drive the 0.8.2.1 cleanup without a restart.
                     .then(Commands.literal("migrateflora")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .executes(safe(ctx -> {
                                 com.k33bz.sanctuary.grave.Graves.migrateWildFlora(
                                         ctx.getSource().getServer());
@@ -336,12 +338,12 @@ public final class SanctuaryCommands {
                     // per yard, plus the total world grave count. Invaluable for diagnosing keeper
                     // over-spawn and locating graves.
                     .then(Commands.literal("list")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .executes(safe(SanctuaryCommands::graveList)))
                     // Ops (level 2): debug — run the keeper self-heal on demand (normally on
                     // SERVER_STARTED + periodically). Lets tests drive it without a restart.
                     .then(Commands.literal("healkeepers")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .executes(safe(ctx -> {
                                 com.k33bz.sanctuary.grave.Graves.ensureKeepers(
                                         ctx.getSource().getServer());
@@ -352,7 +354,7 @@ public final class SanctuaryCommands {
             // Ops: world-age danger pressure readout / re-zero (persisted epoch; external
             // dashboards watch danger.epochTick in the config to lap leaderboard seasons).
             dispatcher.register(Commands.literal("sanctuarydanger")
-                    .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                    .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("status").executes(safe(ctx -> {
                         double days = com.k33bz.sanctuary.DangerClock.ageTicks() / 24000.0;
                         ctx.getSource().sendSuccess(() -> Component.literal(String.format(
@@ -369,12 +371,12 @@ public final class SanctuaryCommands {
                     }))));
             // Ops: define the graveyard for the sanctuary you stand in.
             dispatcher.register(Commands.literal("sanctuarygraveyard")
-                    .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                    .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("set")
                             .executes(safe(ctx -> graveyardSet(ctx, 0)))
-                            .then(Commands.argument("radius", com.mojang.brigadier.arguments.IntegerArgumentType.integer(4, 32))
+                            .then(Commands.argument("radius", net.minecraft.commands.arguments.IntegerArgument.integer(4, 32))
                                     .executes(safe(ctx -> graveyardSet(ctx,
-                                            com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "radius"))))))
+                                            net.minecraft.commands.arguments.IntegerArgument.getInteger(ctx, "radius"))))))
                     .then(Commands.literal("remove")
                             .executes(safe(SanctuaryCommands::graveyardRemove)))
                     // Console-runnable consecration (no player entity needed — RCON/automation).
@@ -384,12 +386,12 @@ public final class SanctuaryCommands {
                             .then(Commands.argument("pos",
                                             net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                     .executes(safe(ctx -> graveyardConsecrate(ctx, null)))
-                                    .then(Commands.argument("owner", StringArgumentType.word())
+                                    .then(Commands.argument("owner", StringArgument.word())
                                             .executes(safe(ctx -> graveyardConsecrate(ctx,
-                                                    StringArgumentType.getString(ctx, "owner"))))))));
+                                                    StringArgument.getString(ctx, "owner"))))))));
             // Ops: manage the resource_world weekly reset (status / manual trigger / cancel / dry-run).
             dispatcher.register(Commands.literal("sanctuaryrift")
-                    .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                    .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("status").executes(safe(ctx -> {
                         String s = com.k33bz.sanctuary.rift.RiftReset.status(ctx.getSource().getServer());
                         ctx.getSource().sendSuccess(() -> Component.literal("Rift reset: " + s), false);
@@ -417,7 +419,7 @@ public final class SanctuaryCommands {
                             })))));
             // Ops: inspect + drive the night-events schedule (force/skip make it bot-testable).
             dispatcher.register(Commands.literal("sanctuarynight")
-                    .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                    .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("status").executes(safe(ctx -> {
                         var sv = ctx.getSource().getServer();
                         long day = Math.floorDiv(sv.overworld().getOverworldClockTime(), 24000L);
@@ -430,10 +432,10 @@ public final class SanctuaryCommands {
                         return 1;
                     })))
                     .then(Commands.literal("schedule").then(Commands.argument("days",
-                            com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 60)).executes(safe(ctx -> {
+                            net.minecraft.commands.arguments.IntegerArgument.integer(1, 60)).executes(safe(ctx -> {
                         var sv = ctx.getSource().getServer();
                         long day = Math.floorDiv(sv.overworld().getOverworldClockTime(), 24000L);
-                        int n = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "days");
+                        int n = net.minecraft.commands.arguments.IntegerArgument.getInteger(ctx, "days");
                         StringBuilder sb = new StringBuilder("Upcoming nights:");
                         for (int i = 0; i < n; i++) {
                             long d = day + i;
@@ -444,18 +446,18 @@ public final class SanctuaryCommands {
                         return 1;
                     }))))
                     .then(Commands.literal("preview").then(Commands.argument("day",
-                            com.mojang.brigadier.arguments.LongArgumentType.longArg(0)).executes(safe(ctx -> {
+                            net.minecraft.commands.arguments.LongArgument.longArg(0)).executes(safe(ctx -> {
                         var sv = ctx.getSource().getServer();
-                        long d = com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "day");
+                        long d = net.minecraft.commands.arguments.LongArgument.getLong(ctx, "day");
                         com.k33bz.sanctuary.event.NightEvent e =
                                 com.k33bz.sanctuary.event.NightEvents.resolveFor(sv, d, cfg().nightEvents);
                         ctx.getSource().sendSuccess(() -> Component.literal("Day " + d + ": " + e.displayName() + " (" + e.key() + ")"), false);
                         return 1;
                     }))))
-                    .then(Commands.literal("force").then(Commands.argument("event", StringArgumentType.word()).executes(safe(ctx -> {
+                    .then(Commands.literal("force").then(Commands.argument("event", StringArgument.word()).executes(safe(ctx -> {
                         long day = Math.floorDiv(ctx.getSource().getServer().overworld().getOverworldClockTime(), 24000L);
                         com.k33bz.sanctuary.event.NightEvent e =
-                                com.k33bz.sanctuary.event.NightEvent.parse(StringArgumentType.getString(ctx, "event"));
+                                com.k33bz.sanctuary.event.NightEvent.parse(StringArgument.getString(ctx, "event"));
                         com.k33bz.sanctuary.event.NightEventStore st = com.k33bz.sanctuary.event.NightEventStore.get();
                         st.skippedDays.remove(day);
                         st.forcedByDay.put(Long.toString(day), e.key());
@@ -683,7 +685,7 @@ public final class SanctuaryCommands {
     /** Debug: age a grave by shifting its diedAtMs back N real days (drives epitaph/flora aging). */
     private static int graveSetAge(CommandContext<CommandSourceStack> ctx, String id)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        double days = DoubleArgumentType.getDouble(ctx, "days");
+        double days = DoubleArgument.getDouble(ctx, "days");
         com.k33bz.sanctuary.grave.Graves.Grave grave;
         if (id != null) {
             grave = com.k33bz.sanctuary.grave.Graves.byId(id);
@@ -764,8 +766,8 @@ public final class SanctuaryCommands {
     /** Feed the nearest anchor from the executing player's inventory (dialog button backend). */
     private static int dialogFeed(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         net.minecraft.server.level.ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String type = StringArgumentType.getString(ctx, "type");
-        int count = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "count");
+        String type = StringArgument.getString(ctx, "type");
+        int count = net.minecraft.commands.arguments.IntegerArgument.getInteger(ctx, "count");
 
         // nearest placed anchor within 6 blocks
         com.k33bz.sanctuary.anchor.AnchorState.PlacedAnchor best = nearestAnchorWithin(player, 6 * 6, null);
@@ -955,20 +957,20 @@ public final class SanctuaryCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> build() {
         return Commands.literal("sanctuary")
-                .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .requires(Commands.<CommandSourceStack>hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("list").executes(safe(SanctuaryCommands::list)))
                 .then(Commands.literal("get")
-                        .then(Commands.argument("key", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(NUM.keySet(), b))
+                        .then(Commands.argument("key", StringArgument.word())
+                                .suggests(SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(NUM.keySet(), b)))
                                 .executes(safe(SanctuaryCommands::get))))
                 .then(Commands.literal("set")
-                        .then(Commands.argument("key", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(NUM.keySet(), b))
-                                .then(Commands.argument("value", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("key", StringArgument.word())
+                                .suggests(SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(NUM.keySet(), b)))
+                                .then(Commands.argument("value", DoubleArgument.doubleArg())
                                         .executes(safe(SanctuaryCommands::set)))))
                 .then(Commands.literal("toggle")
-                        .then(Commands.argument("system", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(BOOL.keySet(), b))
+                        .then(Commands.argument("system", StringArgument.word())
+                                .suggests(SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(BOOL.keySet(), b)))
                                 .executes(safe(SanctuaryCommands::toggle))))
                 .then(Commands.literal("heal")
                         .then(Commands.literal("report").executes(safe(SanctuaryCommands::healReport))))
@@ -980,7 +982,7 @@ public final class SanctuaryCommands {
                                         .executes(safe(SanctuaryCommands::capGet))))
                         .then(Commands.literal("set")
                                 .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                                        .then(Commands.argument("cap", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 100))
+                                        .then(Commands.argument("cap", net.minecraft.commands.arguments.IntegerArgument.integer(0, 100))
                                                 .executes(safe(SanctuaryCommands::capSet))))))
                 .then(Commands.literal("metrics")
                         .then(Commands.literal("top").executes(safe(SanctuaryCommands::metricsTop)))
@@ -1004,27 +1006,27 @@ public final class SanctuaryCommands {
                 .then(Commands.literal("anchor")
                         .then(Commands.literal("time")
                                 .then(Commands.literal("add")
-                                        .then(Commands.argument("hours", DoubleArgumentType.doubleArg(-100000, 100000))
+                                        .then(Commands.argument("hours", DoubleArgument.doubleArg(-100000, 100000))
                                                 .executes(safe(c -> anchorTime(c, false, null)))
-                                                .then(Commands.argument("ownerId", StringArgumentType.greedyString())
+                                                .then(Commands.argument("ownerId", StringArgument.greedyString())
                                                         .executes(safe(c -> anchorTime(c, false,
-                                                                StringArgumentType.getString(c, "ownerId")))))))
+                                                                StringArgument.getString(c, "ownerId")))))))
                                 .then(Commands.literal("set")
-                                        .then(Commands.argument("hours", DoubleArgumentType.doubleArg(0, 100000))
+                                        .then(Commands.argument("hours", DoubleArgument.doubleArg(0, 100000))
                                                 .executes(safe(c -> anchorTime(c, true, null)))
-                                                .then(Commands.argument("ownerId", StringArgumentType.greedyString())
+                                                .then(Commands.argument("ownerId", StringArgument.greedyString())
                                                         .executes(safe(c -> anchorTime(c, true,
-                                                                StringArgumentType.getString(c, "ownerId")))))))
+                                                                StringArgument.getString(c, "ownerId")))))))
                         )
                         .then(Commands.literal("exempt").executes(safe(SanctuaryCommands::anchorExempt)))
                         .then(Commands.literal("list").executes(safe(SanctuaryCommands::anchorList))
-                                .then(Commands.argument("filter", StringArgumentType.greedyString())
+                                .then(Commands.argument("filter", StringArgument.greedyString())
                                         .executes(safe(SanctuaryCommands::anchorList))))
                         .then(Commands.literal("clear").executes(safe(SanctuaryCommands::anchorClear)))
                         .then(Commands.literal("add")
-                                .then(Commands.argument("x", DoubleArgumentType.doubleArg())
-                                        .then(Commands.argument("z", DoubleArgumentType.doubleArg())
-                                                .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0))
+                                .then(Commands.argument("x", DoubleArgument.doubleArg())
+                                        .then(Commands.argument("z", DoubleArgument.doubleArg())
+                                                .then(Commands.argument("radius", DoubleArgument.doubleArg(0))
                                                         .executes(safe(SanctuaryCommands::anchorAdd)))))));
     }
 
@@ -1037,7 +1039,7 @@ public final class SanctuaryCommands {
      */
     private static int anchorTime(CommandContext<CommandSourceStack> ctx, boolean set, String ownerSel)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        double hours = DoubleArgumentType.getDouble(ctx, "hours");
+        double hours = DoubleArgument.getDouble(ctx, "hours");
         long now = ctx.getSource().getServer().overworld().getGameTime();
         com.k33bz.sanctuary.anchor.AnchorState state = com.k33bz.sanctuary.anchor.AnchorState.get();
 
@@ -1130,7 +1132,7 @@ public final class SanctuaryCommands {
 
     private static int capSet(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         var player = net.minecraft.commands.arguments.EntityArgument.getPlayer(ctx, "player");
-        int cap = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "cap");
+        int cap = net.minecraft.commands.arguments.IntegerArgument.getInteger(ctx, "cap");
         com.k33bz.sanctuary.anchor.PlayerProgress.setCap(player.getUUID().toString(), cap);
         ctx.getSource().sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
                 "%s's anchor cap set to %d.", player.getGameProfile().name(), cap)), true);
@@ -1273,7 +1275,7 @@ public final class SanctuaryCommands {
     }
 
     private static int get(CommandContext<CommandSourceStack> ctx) {
-        String key = StringArgumentType.getString(ctx, "key");
+        String key = StringArgument.getString(ctx, "key");
         NumKnob k = NUM.get(key);
         if (k == null) {
             ctx.getSource().sendFailure(Component.literal("Unknown key: " + key));
@@ -1284,8 +1286,8 @@ public final class SanctuaryCommands {
     }
 
     private static int set(CommandContext<CommandSourceStack> ctx) {
-        String key = StringArgumentType.getString(ctx, "key");
-        double value = DoubleArgumentType.getDouble(ctx, "value");
+        String key = StringArgument.getString(ctx, "key");
+        double value = DoubleArgument.getDouble(ctx, "value");
         NumKnob k = NUM.get(key);
         if (k == null) {
             ctx.getSource().sendFailure(Component.literal("Unknown key: " + key));
@@ -1302,7 +1304,7 @@ public final class SanctuaryCommands {
     }
 
     private static int toggle(CommandContext<CommandSourceStack> ctx) {
-        String system = StringArgumentType.getString(ctx, "system");
+        String system = StringArgument.getString(ctx, "system");
         BoolKnob k = BOOL.get(system);
         if (k == null) {
             ctx.getSource().sendFailure(Component.literal("Unknown system: " + system));
@@ -1330,7 +1332,7 @@ public final class SanctuaryCommands {
         CommandSourceStack src = ctx.getSource();
         String filter;
         try {
-            filter = StringArgumentType.getString(ctx, "filter");
+            filter = StringArgument.getString(ctx, "filter");
         } catch (IllegalArgumentException e) {
             filter = null;
         }
@@ -1367,9 +1369,9 @@ public final class SanctuaryCommands {
     }
 
     private static int anchorAdd(CommandContext<CommandSourceStack> ctx) {
-        double x = DoubleArgumentType.getDouble(ctx, "x");
-        double z = DoubleArgumentType.getDouble(ctx, "z");
-        double r = DoubleArgumentType.getDouble(ctx, "radius");
+        double x = DoubleArgument.getDouble(ctx, "x");
+        double z = DoubleArgument.getDouble(ctx, "z");
+        double r = DoubleArgument.getDouble(ctx, "radius");
         if (cfg().anchors == null) {
             cfg().anchors = new java.util.ArrayList<>();
         }

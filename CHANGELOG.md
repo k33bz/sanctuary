@@ -1,3 +1,27 @@
+## 0.8.12.3 (Minecraft 26.4.1 port, `main` only)
+
+**`main` moves to Minecraft 26.4.1; 26.3 continues on a new `26.3` branch.** No gameplay change. Built
+against loader 0.20.1, fabric-api 0.170.0+26.4.1, sgui 2.3.0+26.4, fabric-permissions-api 0.7.2, with
+Loom 1.20 on Gradle 9.9.4.
+
+- **Commands follow the 26.4 command rewrite.** 26.4 serialises the command tree with its own argument
+  types: a raw Brigadier `StringArgumentType`/`DoubleArgumentType`/... still compiles but the server fails
+  while building the tree ("Invalid argument type"). All arguments now use Minecraft's wrappers
+  (`StringArgument`, `DoubleArgument`, `IntegerArgument`, `LongArgument`), the op level comes from
+  `CommandPermissionLevels`, and the tab-completion providers are server-only custom suggestions.
+- **Structure suppression in the gathering world moved seams.** `ChunkGenerator.tryGenerateStructure` no
+  longer exists; per-structure generation is now the static `StructureSet.tryGenerateStructure`, which
+  returns the `StructureStart` (null when nothing generates). `StructureSetSuppressMixin` injects there;
+  `StructureSuppressMixin` keeps only the `findNearestMapStructure` hang fix. With `required` mixins the
+  old target was a hard boot crash on 26.4.1.
+- **Worldgen copies refreshed from the 26.4.1 jar** (`scripts/check_worldgen.py --write`): 10 files
+  drifted and 3 are new (26.4 adds ice caves: `material_rule/overworld/biome_surface/ice_caves`,
+  `material_rule/overworld/ice_cave_bands`, `noise/ice_cave_gradient`). 116 copies, none dangling.
+- CI: `26.3` joins the release lines (mirror, badges, parity check).
+- Verified on 26.4.1: 199 unit tests; real-server test 17/17 (boot, base repair, the Drowned crash fix,
+  gathering-world chunk generation, heal report, no mixin/tick/entrypoint errors). Flan has no 26.4.1
+  build, so that integration was not exercised.
+
 ## Unreleased (CI only, no mod change)
 
 **Three release lines.** `main` moves to Minecraft 26.3, a new `26.2` branch keeps the 26.2 build, and

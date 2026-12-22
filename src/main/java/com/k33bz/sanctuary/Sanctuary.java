@@ -197,6 +197,10 @@ public class Sanctuary implements ModInitializer {
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
                 (handler, sender, server) -> GuideMail.onJoin(handler.player));
         ServerTickEvents.END_SERVER_TICK.register(GuideMail::tick);
+        // Achievements: reward parcels for completed advancements (via Postbox's outbox).
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED
+                .register(Achievements::reset);
+        ServerTickEvents.END_SERVER_TICK.register(Achievements::tick);
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (!level.isClientSide() && hand == net.minecraft.world.InteractionHand.MAIN_HAND
                     && player instanceof ServerPlayer sp) {
@@ -567,6 +571,7 @@ public class Sanctuary implements ModInitializer {
                     player.giveExperienceLevels(-needed);
                     player.setHealth(cfg.lethalSaveReviveHealth);
                     LOGGER.info("[sanctuary] Lethal save: {} spent {} level(s)", player.getName().getString(), needed);
+                    Achievements.grant(player, "borrowed_time");
                     return false; // cancel death
                 }
             }

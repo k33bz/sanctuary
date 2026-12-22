@@ -84,3 +84,24 @@ server logs an error and leaves the old folder intact rather than proceeding.
 Kill metrics ledger (`/sanctuary metrics top`), NDJSON kill event log (per-day files,
 SQLite-convertible), spawn-source tags on every mob, `config/sanctuary_deaths.json` /
 `_graves.json` / `_boards.json` ledgers — all built for external dashboards.
+
+
+## Guide mail (needs Postbox)
+
+With the [Postbox](https://github.com/k33bz/postbox) mod installed, Sanctuary mails each player a welcome
+letter (rules + how the world works) on join and a one-off tip letter the first time they craft a golden
+hoe, use a waystone, enter the gathering world, or die. Edit the text under `guideMail` in
+`config/sanctuary.json`; each entry is `id`, `trigger`, `title`, `pages` (keep a page under about 200
+characters).
+
+| Trigger | Fires when |
+|---|---|
+| `join` | the player joins and has not had this letter |
+| `crafted:<item>` / `used:<item>` | the vanilla statistic for that item becomes non-zero |
+| `custom:<stat>` | a vanilla custom statistic becomes non-zero (`minecraft:deaths`) |
+| `dimension:<id>` | the player is in that dimension |
+| `block:<id>` | the player right-clicks that block (`sswaystones:*` matches a whole mod) |
+
+`guideMailFrom` sets the sender name, `guideMailSkipNames` excludes bots by name pattern, and
+`guideMailEnabled: false` switches it off. To re-send a letter to everyone, give it a new `id`.
+

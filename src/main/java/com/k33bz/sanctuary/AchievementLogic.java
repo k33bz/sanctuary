@@ -15,6 +15,13 @@ public final class AchievementLogic {
     /** Namespace and folder of the advancements this mod ships. */
     public static final String PREFIX = "sanctuary:achievements/";
 
+    /** Every advancement file this mod ships (names after {@link #PREFIX}). Checked at server start:
+     *  advancement JSON is version-specific, and before 26.3 a file the game cannot parse is skipped
+     *  with one log line and the achievement silently does not exist. */
+    public static final List<String> SHIPPED = List.of("root", "staked_claim", "first_light",
+            "unfinished_business", "borrowed_time", "through_the_rift", "hallowed_ground",
+            "silence_the_deep");
+
     /** One gift line: an item id and how many. Public fields for Gson. */
     public static final class Gift {
         public String id;

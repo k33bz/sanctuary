@@ -55,6 +55,43 @@ public final class Achievements {
         state = null;
         readFailed = false;
         statePath = server.getWorldPath(LevelResource.ROOT).resolve("sanctuary_rewards.json");
+        reportLoaded(server);
+    }
+
+    /** Say how many shipped advancements the game loaded, loudly when one is missing, and name any
+     *  configured reward whose advancement does not exist (a typo would otherwise never pay). */
+    private static void reportLoaded(MinecraftServer server) {
+        try {
+            List<String> missing = new ArrayList<>();
+            for (String name : AchievementLogic.SHIPPED) {
+                Identifier id = Identifier.tryParse(AchievementLogic.PREFIX + name);
+                if (id == null || server.getAdvancements().get(id) == null) {
+                    missing.add(name);
+                }
+            }
+            int total = AchievementLogic.SHIPPED.size();
+            if (missing.isEmpty()) {
+                Sanctuary.LOGGER.info("[sanctuary] achievements: {}/{} loaded", total, total);
+            } else {
+                Sanctuary.LOGGER.error("[sanctuary] achievements: {}/{} loaded; NOT loaded: {} (see the "
+                        + "'Couldn't parse data file' lines above)", total - missing.size(), total, missing);
+            }
+            SanctuaryConfig cfg = Sanctuary.CONFIG;
+            if (cfg != null && cfg.achievementRewards != null) {
+                for (AchievementLogic.Reward r : cfg.achievementRewards) {
+                    if (!AchievementLogic.usable(r)) {
+                        continue;
+                    }
+                    Identifier id = Identifier.tryParse(AchievementLogic.key(r.advancement));
+                    if (id == null || server.getAdvancements().get(id) == null) {
+                        Sanctuary.LOGGER.warn("[sanctuary] achievementRewards names an advancement that "
+                                + "does not exist: '{}'; it will never pay", r.advancement);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Sanctuary.LOGGER.warn("[sanctuary] could not check the shipped achievements", e);
+        }
     }
 
     private static Sent state() {

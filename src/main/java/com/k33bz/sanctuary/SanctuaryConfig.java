@@ -358,6 +358,16 @@ public class SanctuaryConfig {
     // honey-cakes, miruvor, ent-draught, breeches and boots). Roster: config/sanctuary_kit.json.
     public boolean startingKitEnabled = true;
 
+    // Guide mail (needs the Postbox mod; inert without it). A welcome letter on join plus one-off tip
+    // letters the first time a player does something. Each entry: id, trigger (join | crafted:<item> |
+    // used:<item> | custom:<stat> | dimension:<id> | block:<id>, trailing * = prefix), title, pages.
+    // Players whose name matches guideMailSkipNames (trailing * = prefix) get none: bots, test accounts.
+    // Record of what each player has had: config/sanctuary_guidemail.json.
+    public boolean guideMailEnabled = true;
+    public String guideMailFrom = "Admin";
+    public List<String> guideMailSkipNames = new ArrayList<>(List.of("bf_*"));
+    public List<GuideMailLogic.Letter> guideMail = GuideMailLogic.defaults();
+
     public boolean riftsEnabled = true;
     public String riftDimension = "sanctuary:rssworld";
     // Dimension ids this world has been known by before. On boot, RiftWorldgen moves the matching save

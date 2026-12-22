@@ -78,6 +78,12 @@ the tab, the toast and the chat line.
   so it resets with the world exactly as advancement progress does. The reward is recorded on disk before
   it is posted, and if the record cannot be read no rewards are sent at all: an empty record would pay
   everyone again. Revoking and re-granting an advancement does not pay twice.
+- **A file the game cannot read is reported.** Advancement JSON differs between Minecraft versions
+  (the entity condition of "Silence the Deep" has three shapes across 26.1.2, 26.2 and 26.3+). 26.3 and
+  later refuse to boot on a bad file, but 26.1.2 and 26.2 only log it and skip the advancement. At
+  server start the mod now logs `achievements: 8/8 loaded`, or an error naming the missing ones, and
+  warns about any `achievementRewards` entry whose advancement does not exist. The server test requires
+  the full count.
 - Unit tested (`AchievementLogicTest`, which also checks every shipped advancement file against the
   default rewards). Bot tested on 26.1.2 with Postbox 0.1.6: a code-granted achievement, a vanilla-trigger
   one, a vanilla advancement and a real lethal save each mailed the right parcel, and the parcels were

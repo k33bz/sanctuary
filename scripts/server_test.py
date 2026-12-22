@@ -292,6 +292,12 @@ def run(s, results, has_repair):
     #    is built, so build some far from spawn (fresh terrain) and require the bedrock floor that
     #    the copied surface rules lay at the world's bottom (`material_rule` files on 26.3, the
     #    `surface_rule` inside noise_settings on 26.2 and 26.1).
+    # Advancement JSON is version-specific and, before 26.3, a file the game cannot parse is only
+    # logged and skipped, so require the mod's own count line and no parse error for its files.
+    check("achievements: every shipped advancement loaded",
+          any(re.search(r"\[sanctuary\] achievements: (\d+)/\1 loaded", l) for l in s.log)
+          and not any("Couldn't parse data file 'sanctuary:" in l for l in s.log))
+
     s.send("execute in sanctuary:rssworld run forceload add 4000 4000 4031 4031")
     check("worldgen: gathering-world chunks generate (bedrock floor laid)",
           s.poll("execute in sanctuary:rssworld if block 4008 -64 4008 minecraft:bedrock", True, 90)

@@ -368,6 +368,14 @@ public class SanctuaryConfig {
     public List<String> guideMailSkipNames = new ArrayList<>(List.of("bf_*"));
     public List<GuideMailLogic.Letter> guideMail = GuideMailLogic.defaults();
 
+    // Achievements: the mod's own advancements (data/sanctuary/advancement/achievements/) and the
+    // rewards mailed for them through Postbox 0.1.6+ as a parcel. Each reward: advancement (any
+    // advancement id, vanilla ones included), title, note, items [{id, count}]. Sender and skipped
+    // names are guideMailFrom / guideMailSkipNames. Off = no code-granted achievements, no rewards.
+    // Record of what each player has been sent: sanctuary_rewards.json in the world folder.
+    public boolean achievementsEnabled = true;
+    public List<AchievementLogic.Reward> achievementRewards = AchievementLogic.defaults();
+
     public boolean riftsEnabled = true;
     public String riftDimension = "sanctuary:rssworld";
     // Dimension ids this world has been known by before. On boot, RiftWorldgen moves the matching save

@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "id": "minecraft:crying_obsidian"
+    },
+    "title": "Through the Rift",
+    "description": "Step through a rift into the gathering world.",
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "parent": "sanctuary:achievements/root",
+  "criteria": {
+    "rift": {
+      "trigger": "minecraft:changed_dimension",
+      "conditions": {
+        "to": "sanctuary:rssworld"
+      }
+    }
+  }
+}

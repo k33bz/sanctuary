@@ -193,6 +193,17 @@ public class Sanctuary implements ModInitializer {
         // independent of whatever else greets the player.
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
                 (handler, sender, server) -> StartingKit.onJoin(handler.player));
+        // Guide mail: welcome letter on join, tip letters on first use (via Postbox's outbox).
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
+                (handler, sender, server) -> GuideMail.onJoin(handler.player));
+        ServerTickEvents.END_SERVER_TICK.register(GuideMail::tick);
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (!level.isClientSide() && hand == net.minecraft.world.InteractionHand.MAIN_HAND
+                    && player instanceof ServerPlayer sp) {
+                GuideMail.onUseBlock(sp, level.getBlockState(hit.getBlockPos()));
+            }
+            return net.minecraft.world.InteractionResult.PASS;
+        });
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
                 (handler, sender, server) -> com.k33bz.sanctuary.rift.RiftReset.onPlayerJoin(server, handler.player));
         // Forget zone tracking on disconnect so the next login re-announces the player's zone.

@@ -43,6 +43,40 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.13.0
+
+**Guide mail: a welcome letter and first-use tips, delivered through Postbox.** New players had no
+in-game explanation of the rules or of how this world differs from vanilla beyond the panel in the spawn
+hall. Sanctuary now posts letters to a player's mail:
+
+- **Welcome** on join: the rules and a short account of how the world works (XP as life force, anchors,
+  claims, the gathering world and its monthly reset, graves, mail). Players who joined before this release
+  have no record yet, so they receive it on their next join too.
+- **Tips, once each, the first time a player does something:** crafts a golden hoe (claiming land), right-
+  clicks a waystone, enters the gathering world, dies (graves).
+
+Everything is config (`guideMail` in `config/sanctuary.json`): each letter has an `id`, a `trigger`
+(`join`, `crafted:<item>`, `used:<item>`, `custom:<stat>`, `dimension:<id>`, `block:<id>`; a trailing `*`
+matches a prefix), a `title` and its `pages`. `guideMailFrom` is the sender shown on the letter (default
+`Admin`), `guideMailSkipNames` lists player-name patterns that get nothing (default `bf_*`), and
+`guideMailEnabled` turns it all off. What each player has had is recorded in
+`config/sanctuary_guidemail.json`, written before the letter is posted so a failure can never mail twice.
+
+Design notes:
+- **No dependency on Postbox.** Letters are dropped into Postbox's `config/postbox_outbox/` spool; without
+  Postbox loaded the feature does nothing and records nothing, so installing Postbox later still welcomes
+  everyone. Letters carry their own page breaks, which needs Postbox 0.1.4; an older Postbox still delivers
+  them but folds the text every 640 characters, more than a book page shows.
+- **Veterans are not lectured.** A stat or dimension trigger that is already true the first time a player
+  is seen (they crafted a golden hoe months ago) is recorded without sending. `block:` triggers have no
+  history to read, so an existing player gets that tip on their next first use.
+- **Stat triggers are polled** every 5 seconds for online players; no crafting mixin.
+- An unreadable record file stops guide mail rather than starting from empty, which would re-mail everyone.
+
+Unit tested (`GuideMailLogicTest`: trigger parsing, name filter, and that every default page fits a book
+page). Tested end to end on 26.1.2 with a bot through the mineflayer harness: welcome on join, rift and
+grave tips, nothing on rejoin, nothing for a `bf_*` name.
+
 ## 0.8.12.2
 
 **Minecraft 26.3 on `main`.** `main` now builds for 26.3; the 26.2 build continues on a new `26.2` branch and

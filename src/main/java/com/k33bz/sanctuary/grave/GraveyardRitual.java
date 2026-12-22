@@ -195,6 +195,7 @@ public final class GraveyardRitual {
                         "The effigy crumbles. The Gravekeeper rises to tend %dx%d of consecrated ground.",
                         spanX, spanZ))
                 .withStyle(ChatFormatting.GOLD));
+        com.k33bz.sanctuary.Achievements.grant(player, "hallowed_ground");
     }
 
     /** Outcome of flooding a pen: fence-tight bounds, or the reason it can't be a graveyard. */

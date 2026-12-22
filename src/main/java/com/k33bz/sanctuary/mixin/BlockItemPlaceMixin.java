@@ -150,6 +150,10 @@ public class BlockItemPlaceMixin {
                     placer.getGameProfile().name(), placer.getUUID().toString());
             AnchorInteraction.playConversionEffect(level.getServer(), pos);
             AnchorInteraction.spawnAnchorDisplays(level.getServer(), pos);
+            if (!exempt) {
+                // An admin's eternal anchor is not the player achievement.
+                com.k33bz.sanctuary.Achievements.grant(placer, "first_light");
+            }
             return;
         }
 

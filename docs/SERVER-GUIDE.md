@@ -105,3 +105,20 @@ characters).
 `guideMailFrom` sets the sender name, `guideMailSkipNames` excludes bots by name pattern, and
 `guideMailEnabled: false` switches it off. To re-send a letter to everyone, give it a new `id`.
 
+## Achievements and rewards (rewards need Postbox 0.1.6+)
+
+Sanctuary adds a "Sanctuary" tab to the advancements screen (data files under
+`data/sanctuary/advancement/achievements/`; vanilla clients see it with no pack). When a player completes
+an advancement listed in `achievementRewards`, they are mailed a parcel: a bundle with a letter and the
+items. Each entry:
+
+```json
+{ "advancement": "sanctuary:achievements/first_light", "title": "A Light in the Wild",
+  "note": "Your first sanctuary stands.", "items": [ { "id": "minecraft:emerald", "count": 16 } ] }
+```
+
+`advancement` may be any advancement id, vanilla included (`minecraft:end/kill_dragon`). Keep `note` under
+about 170 characters. The sender is `guideMailFrom`; names matching `guideMailSkipNames` get nothing.
+`achievementsEnabled: false` switches the feature off. Each reward is paid once per player per world
+(`sanctuary_rewards.json` in the world folder). To test one: `advancement grant <player> only <id>`.
+

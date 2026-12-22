@@ -1411,6 +1411,8 @@ public final class Graves {
         save();
         if (!owner) {
             StatBoards.addScore(player, "sanct_robbed", 1);
+        } else {
+            com.k33bz.sanctuary.Achievements.grant(player, "unfinished_business");
         }
         com.k33bz.sanctuary.metrics.GraveEventLog.record("claimed", grave.id, grave.ownerName,
                 grave.dim, grave.x, grave.y, grave.z, restored, player.getName().getString(), !owner);
@@ -1473,6 +1475,8 @@ public final class Graves {
         save();
         if (!owner) {
             StatBoards.addScore(player, "sanct_robbed", 1);
+        } else {
+            com.k33bz.sanctuary.Achievements.grant(player, "unfinished_business");
         }
         com.k33bz.sanctuary.metrics.GraveEventLog.record("claimed", grave.id, grave.ownerName,
                 grave.dim, grave.x, grave.y, grave.z, restored, player.getName().getString(), !owner);

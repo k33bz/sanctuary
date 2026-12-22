@@ -43,6 +43,52 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.14.0
+
+**Achievements, with rewards by mail.** Sanctuary now ships its own advancement tab ("Sanctuary") and
+mails a reward parcel for each one a player completes. Nothing is needed on the client: the server sends
+the tab, the toast and the chat line.
+
+| Achievement | Earned by | Default reward |
+|---|---|---|
+| Staked a Claim | getting a golden hoe | 4 emeralds, 16 torches |
+| A Light in the Wild | raising a sanctuary anchor in survival | 16 emeralds |
+| Unfinished Business | reclaiming your own grave | 4 emeralds, 8 cooked beef |
+| Borrowed Time | surviving a lethal blow on levels | 8 emeralds, 8 bottles o' enchanting |
+| Through the Rift | entering the gathering world | 8 emeralds, an iron pickaxe |
+| Hallowed Ground | consecrating a graveyard | 24 emeralds, 4 lanterns |
+| Silence the Deep | killing a Warden | 48 emeralds, 4 diamonds |
+
+- **How they are earned.** Three use vanilla triggers in the data files (`inventory_changed`,
+  `changed_dimension`, `player_killed_entity`). The other four cannot be detected by vanilla, so they use
+  `minecraft:impossible` and are granted from the code path that already handles the event
+  (`Achievements.grant`). An admin's eternal anchor (creative mode or `sanctuary.anchor.admin`) does not
+  count as "A Light in the Wild".
+- **Rewards are config, and not limited to these.** `achievementRewards` in `config/sanctuary.json` maps
+  an advancement id to a title, a note and a list of items. Any advancement id works, so vanilla ones can
+  pay too: the defaults add `minecraft:story/enter_the_nether` (8 emeralds, 8 golden carrots) and
+  `minecraft:end/kill_dragon` (64 emeralds, 8 diamonds). `achievementsEnabled: false` switches off both
+  the code grants and the rewards.
+- **Delivery.** A sweep every 5 seconds mails the reward once the advancement is done, as a Postbox
+  parcel: a bundle holding the letter and the items. This needs **Postbox 0.1.6 or newer**; an older
+  Postbox delivers the letter without the items. Without Postbox nothing is sent or recorded, so rewards
+  are paid once it is installed. The sender is `guideMailFrom` and names matching `guideMailSkipNames`
+  (bots) are neither granted the code achievements nor paid.
+- **Paid once.** What each player has been sent is kept in `sanctuary_rewards.json` in the world folder,
+  so it resets with the world exactly as advancement progress does. The reward is recorded on disk before
+  it is posted, and if the record cannot be read no rewards are sent at all: an empty record would pay
+  everyone again. Revoking and re-granting an advancement does not pay twice.
+- **A file the game cannot read is reported.** Advancement JSON differs between Minecraft versions
+  (the entity condition of "Silence the Deep" has three shapes across 26.1.2, 26.2 and 26.3+). 26.3 and
+  later refuse to boot on a bad file, but 26.1.2 and 26.2 only log it and skip the advancement. At
+  server start the mod now logs `achievements: 8/8 loaded`, or an error naming the missing ones, and
+  warns about any `achievementRewards` entry whose advancement does not exist. The server test requires
+  the full count.
+- Unit tested (`AchievementLogicTest`, which also checks every shipped advancement file against the
+  default rewards). Bot tested on 26.1.2 with Postbox 0.1.6: a code-granted achievement, a vanilla-trigger
+  one, a vanilla advancement and a real lethal save each mailed the right parcel, and the parcels were
+  collected at a public mailbox with their contents intact.
+
 ## 0.8.13.0
 
 **Guide mail: a welcome letter and first-use tips, delivered through Postbox.** New players had no

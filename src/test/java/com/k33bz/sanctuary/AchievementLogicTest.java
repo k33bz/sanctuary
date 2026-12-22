@@ -114,6 +114,26 @@ class AchievementLogicTest {
         assertTrue(root.getAsJsonObject("display").has("background"));
     }
 
+    /** SHIPPED is what the server checks at start, so it must list exactly the files in the jar. */
+    @Test
+    void shipped_listsEveryFileAndEveryOwnReward() throws Exception {
+        Gson gson = new Gson();
+        for (String name : AchievementLogic.SHIPPED) {
+            assertNotNull(load(gson, name), "SHIPPED names a missing file: " + name);
+        }
+        for (AchievementLogic.Reward r : AchievementLogic.defaults()) {
+            if (r.advancement.startsWith(AchievementLogic.PREFIX)) {
+                assertTrue(AchievementLogic.SHIPPED.contains(r.advancement.substring(AchievementLogic.PREFIX.length())),
+                        r.advancement + " is rewarded but not in SHIPPED");
+            }
+        }
+        java.net.URL dir = AchievementLogicTest.class.getResource("/data/sanctuary/advancement/achievements/");
+        assertNotNull(dir);
+        try (var files = java.nio.file.Files.list(java.nio.file.Path.of(dir.toURI()))) {
+            assertEquals(AchievementLogic.SHIPPED.size(), files.count(), "a shipped file is not in SHIPPED");
+        }
+    }
+
     private static JsonObject load(Gson gson, String name) throws Exception {
         try (InputStream in = AchievementLogicTest.class.getResourceAsStream(
                 "/data/sanctuary/advancement/achievements/" + name + ".json")) {

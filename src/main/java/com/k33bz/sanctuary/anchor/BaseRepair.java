@@ -153,11 +153,15 @@ public final class BaseRepair {
         return a;
     }
 
-    /** Can this block ever be journaled? (No air, no block entities, no fire, no TNT, no anchor.) */
-    private static boolean journalable(BlockState state, BlockPos pos) {
-        return !state.isAir() && !state.hasBlockEntity() && !state.is(Blocks.FIRE) && !state.is(Blocks.SOUL_FIRE)
+    /**
+     * Can this block ever be journaled? No air, block entities, fire, TNT or anchor. Nothing
+     * unbreakable either: a nether portal has hardness -1 (top price tier) yet falls to any TNT, so
+     * an outsider could light one in the sanctuary and blow it up on the owner's fuel, forever.
+     */
+    private static boolean journalable(ServerLevel level, BlockState state, BlockPos pos) {
+        return !state.isAir() && state.getDestroySpeed(level, pos) >= 0 && !state.hasBlockEntity() && !state.is(Blocks.FIRE) && !state.is(Blocks.SOUL_FIRE)
                 && !state.is(Blocks.TNT) && state.getFluidState().isEmpty()
-                && !AnchorState.get().isAnchor(pos);
+                && !AnchorState.get().isAnchor(level, pos);
     }
 
     /**
@@ -167,7 +171,7 @@ public final class BaseRepair {
     public static boolean journal(ServerLevel level, BlockPos pos, BlockState original, String leftBehind,
                                   String cause, Entity actor) {
         AnchorState.PlacedAnchor a = guardian(level, pos, actor);
-        if (a == null || !journalable(original, pos)) {
+        if (a == null || !journalable(level, original, pos)) {
             return false;
         }
         return put(level, a, pos, original, leftBehind, cause);
@@ -223,6 +227,13 @@ public final class BaseRepair {
     public static List<BlockPos> interceptExplosion(ServerLevel level, Explosion explosion, List<BlockPos> blocks) {
         SanctuaryConfig cfg = Sanctuary.CONFIG;
         if (cfg == null || !cfg.baseRepairEnabled || level.dimension() != Level.OVERWORLD || blocks.isEmpty()) {
+            return blocks;
+        }
+        // Wind charges and Wind Burst run through the same method but only press buttons and swing
+        // doors. Vanilla breaks nothing for them, so neither may we.
+        Explosion.BlockInteraction interaction = explosion.getBlockInteraction();
+        if (interaction != Explosion.BlockInteraction.DESTROY
+                && interaction != Explosion.BlockInteraction.DESTROY_WITH_DECAY) {
             return blocks;
         }
         Entity actor = explosion.getIndirectSourceEntity();
@@ -361,7 +372,9 @@ public final class BaseRepair {
             }
             boolean blocked = unsupported
                     || !level.getEntitiesOfClass(LivingEntity.class, new AABB(pos)).isEmpty();
-            boolean affordable = BaseRepairRules.canAfford(a.expiry, now, cost, cfg.baseRepairFuelReserveHours);
+            boolean affordable = BaseRepairRules.canAfford(a.expiry, now, cost, cfg.baseRepairFuelReserveHours)
+                    && (a.isExempt() || BaseRepairRules.withinDailyCap(a.repairDay, a.repairSpentHours,
+                            BaseRepairRules.day(now), cost, cfg.baseRepairDailyFuelHours));
             BaseRepairRules.Outcome outcome = BaseRepairRules.decide(blockId(current), e.leftBehind, e.original,
                     current.canBeReplaced(), blocked, affordable);
             if (outcome == BaseRepairRules.Outcome.WAIT) {
@@ -375,14 +388,19 @@ public final class BaseRepair {
                 tally[1]++;
                 continue;
             }
-            if (original == null) {
-                tally[1]++; // block no longer exists (mod removed / renamed): nothing to rebuild
+            if (original == null || original.getDestroySpeed(level, pos) < 0) {
+                // Block no longer exists (mod removed / renamed), or an old entry for an unbreakable
+                // block (a portal) from before those stopped being journaled: nothing to rebuild.
+                tally[1]++;
                 continue;
             }
             level.setBlock(pos, original, Block.UPDATE_ALL);
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, e.x + 0.5, e.y + 0.5, e.z + 0.5, 3, 0.3, 0.3, 0.3, 0.0);
             if (!a.isExempt() && cost > 0) {
                 a.expiry = BaseRepairRules.paidExpiry(a.expiry, cost);
+                long today = BaseRepairRules.day(now);
+                a.repairSpentHours = BaseRepairRules.spentToday(a.repairDay, a.repairSpentHours, today) + cost;
+                a.repairDay = today;
                 anchorsChanged = true;
             }
             tally[0]++;

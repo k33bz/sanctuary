@@ -175,4 +175,36 @@ class BaseRepairRulesTest {
         assertFalse(BaseRepairRules.covers(0.5, 0.5, 128, 129.5, 0.5));
         assertFalse(BaseRepairRules.covers(0.5, 0.5, 128, 100.5, 100.5)); // corner of the square is outside
     }
+
+    // --- daily budget: outsiders can't empty the bank ---
+
+    @Test
+    void theDailyBudgetStopsAndResets() {
+        long today = BaseRepairRules.day(100 * 24 * H);
+        assertTrue(BaseRepairRules.withinDailyCap(today, 23.5, today, 0.5, 24));
+        assertFalse(BaseRepairRules.withinDailyCap(today, 23.6, today, 0.5, 24));
+        assertTrue(BaseRepairRules.withinDailyCap(today, 24.0, today + 1, 0.5, 24), "a new day starts at zero");
+        assertTrue(BaseRepairRules.withinDailyCap(today, 9999, today, 0.5, 0), "0 = no limit");
+        assertEquals(today, BaseRepairRules.day(100 * 24 * H + 24 * H - 1));
+        assertEquals(today + 1, BaseRepairRules.day(101 * 24 * H));
+    }
+
+    @Test
+    void aBlockDearerThanTheWholeBudgetStillComesBack() {
+        assertTrue(BaseRepairRules.withinDailyCap(5, 0.0, 5, 1.5, 1.0), "alone, as the day's first");
+        assertFalse(BaseRepairRules.withinDailyCap(5, 0.2, 5, 1.5, 1.0));
+    }
+
+    /** The attack itself: a full 21x21 nether portal per cycle, on the default prices. */
+    @Test
+    void aMassRaidCostsAtMostTheBudget() {
+        double spent = 0;
+        long day = 7;
+        for (int block = 0; block < 441; block++) {
+            if (BaseRepairRules.withinDailyCap(day, spent, day, 0.5, 24)) {
+                spent += 0.5;
+            }
+        }
+        assertEquals(24.0, spent, 1e-9);
+    }
 }

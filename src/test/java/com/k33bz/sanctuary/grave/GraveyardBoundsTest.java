@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit coverage for the resize-graveyard validation (part d): accept a strictly-larger pen that
@@ -80,5 +82,15 @@ class GraveyardBoundsTest {
                 GraveyardBounds.consecrationAction(true, false, true));
         assertEquals(GraveyardBounds.Consecration.REJECT_OWNER,
                 GraveyardBounds.consecrationAction(true, false, false));
+    }
+
+    // --- the pen must lie inside the owner's own sanctuary ---
+
+    @Test
+    void aPenMustLieWhollyInsideTheRadius() {
+        assertTrue(GraveyardBounds.insideRadius(new GraveyardBounds.Rect(-10, 10, -10, 10), 0.5, 0.5, 128));
+        // Its centre is well inside, one corner pokes out over the neighbour's land.
+        assertFalse(GraveyardBounds.insideRadius(new GraveyardBounds.Rect(60, 100, 60, 100), 0.5, 0.5, 128));
+        assertFalse(GraveyardBounds.insideRadius(new GraveyardBounds.Rect(500, 520, 0, 20), 0.5, 0.5, 128));
     }
 }

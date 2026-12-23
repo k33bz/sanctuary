@@ -133,6 +133,7 @@ public class BlockItemPlaceMixin {
             return;
         }
         BlockPos pos = context.getClickedPos();
+        com.k33bz.sanctuary.anchor.AnchorUpkeep.onBlockPlaced(level, pos);
 
         // A placed Sanctuary Crystal forms an anchor. Identify by the placed skull's profile —
         // the hand stack may already be consumed (count 0) by the time we're called.

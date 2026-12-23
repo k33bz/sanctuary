@@ -214,6 +214,8 @@ def setup(workdir, jar, p):
         f.write("eula=true\n")
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
             "difficulty=hard", "view-distance=4", "simulation-distance=4",
             # Default 60: an empty server stops ticking, and nothing here ever joins.

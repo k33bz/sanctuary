@@ -804,9 +804,9 @@ public final class Graves {
                 .getKey(level.getBlockState(pos).getBlock()).toString();
     }
 
-    /** A chest, a sign, a sanctuary crystal: a block the graveyard must never replace. */
+    /** A chest, a sign, a bed, a sanctuary crystal: a block the graveyard must never replace. */
     private static boolean holdsSomething(ServerLevel level, BlockPos pos) {
-        return level.getBlockState(pos).hasBlockEntity()
+        return com.k33bz.sanctuary.anchor.BaseRepair.leaveToVanilla(level.getBlockState(pos))
                 || com.k33bz.sanctuary.anchor.AnchorState.get().isAnchor(level, pos);
     }
 

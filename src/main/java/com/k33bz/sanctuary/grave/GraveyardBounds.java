@@ -26,6 +26,16 @@ public final class GraveyardBounds {
         }
     }
 
+    /**
+     * Does the whole pen lie within {@code radius} (horizontal) of the anchor? A circle is convex, so
+     * the four corner blocks decide it.
+     */
+    public static boolean insideRadius(Rect pen, double anchorX, double anchorZ, double radius) {
+        double dx = Math.max(Math.abs(pen.minX() + 0.5 - anchorX), Math.abs(pen.maxX() + 0.5 - anchorX));
+        double dz = Math.max(Math.abs(pen.minZ() + 0.5 - anchorZ), Math.abs(pen.maxZ() + 0.5 - anchorZ));
+        return dx * dx + dz * dz <= radius * radius;
+    }
+
     /** Why a resize was rejected (or {@link #OK}). */
     public enum Result {
         OK, NOT_LARGER, STRANDS_GRAVE

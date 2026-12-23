@@ -181,6 +181,6 @@ public final class LavaCauldronCook {
 
     private static void run(ServerLevel level, String command) {
         level.getServer().getCommands().performPrefixedCommand(
-                level.getServer().createCommandSourceStack().withSuppressedOutput(), command);
+                level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 }

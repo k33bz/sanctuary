@@ -745,8 +745,8 @@ public final class Graves {
             return false;
         }
         BlockPos base = BlockPos.containing(grave.x, grave.y, grave.z);
-        if (!level.isLoaded(base)) {
-            return false;
+        if (!entitiesReady(level, base)) {
+            return false; // redrawing the label now would miss the old stone and add a second one
         }
         boolean changed = false;
         double ageDays = GraveLifecycle.elapsedDays(System.currentTimeMillis(), grave.diedAtMs);
@@ -1205,8 +1205,8 @@ public final class Graves {
         ServerLevel yardLevel = levelOf(server, yard.dim);
         // A held grave has no stone or plot to clear away, so its last position need not be loaded.
         if (yardLevel == null || (!grave.heldByKeeper && (oldLevel == null
-                || !oldLevel.isLoaded(BlockPos.containing(grave.x, grave.y, grave.z))))) {
-            return false;
+                || !entitiesReady(oldLevel, BlockPos.containing(grave.x, grave.y, grave.z))))) {
+            return false; // (its old stone would be left standing)
         }
         // A HOLD-ONLY (auto/default) yard lays no physical plots: drift takes the grave straight
         // into the keeper's hold instead, reclaimable via the keeper dialog.

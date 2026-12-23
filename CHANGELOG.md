@@ -97,6 +97,9 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
   its new floor height, moved graves restore the ground they leave, and upgrading the default keeper's
   yard grants "Hallowed Ground". Graves saved under an old gathering-world id are moved to the new one.
 - A headstone far from where its grave now lies (left behind by a move) can no longer be used to claim it.
+- **Headstones no longer double.** Entities load a little after their chunk. A label redrawn in between, or a
+  grave drifting to its graveyard, missed the old stone and put up a second one. Both now wait. Claiming the
+  grave clears a pair that already stands in one place.
 
 **Anchors and base repair**
 

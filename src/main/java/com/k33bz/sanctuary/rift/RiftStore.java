@@ -62,6 +62,11 @@ public final class RiftStore {
     public String resetPhase = "IDLE";// crash-resume marker: IDLE, RUNNING, or CLEARING once chunks are being wiped
     public java.util.Map<String, Integer> resetSeen = new java.util.HashMap<>(); // uuid -> epoch already handled
 
+    // --- gathering-world seed (see RiftWorldgen.applyPendingReseed + ServerLevelSeedMixin) ---
+    public long seed = 0;                 // the gathering world's own seed; 0 = follow the world seed
+    public boolean reseedPending = false; // true = delete the gathering world and re-seed it at the next start
+    public long reseedRequested = 0;      // the seed an operator asked for; 0 = pick a random one
+
     private static RiftStore instance;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 

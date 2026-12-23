@@ -213,4 +213,65 @@ class SurvivalLogicTest {
         assertEquals(4000, SurvivalLogic.deathKeptLevels(5000, MILES, 0.30, 0.20, 0.80));
         assertEquals(0, SurvivalLogic.deathKeptLevels(0, MILES, 0.30, 0.05, 0.80));
     }
+
+    @Test
+    void heldXpPointsMatchesVanillaLevelCosts() {
+        long sum = 0;
+        for (int level = 0; level <= 200; level++) {
+            assertEquals(sum, SurvivalLogic.heldXpPoints(level, 0.0f), "level " + level);
+            // Player.getXpNeededForNextLevel
+            int next = level >= 30 ? 112 + (level - 30) * 9 : level >= 15 ? 37 + (level - 15) * 5 : 7 + level * 2;
+            for (int points = 0; points < next; points++) {
+                assertEquals(sum + points, SurvivalLogic.heldXpPoints(level, (float) points / next));
+            }
+            sum += next;
+        }
+    }
+
+    @Test
+    void heldXpPointsIsZeroWithoutLevelsOrBar() {
+        assertEquals(0, SurvivalLogic.heldXpPoints(0, 0.0f));
+        assertEquals(0, SurvivalLogic.heldXpPoints(-1, -0.5f));
+        assertTrue(SurvivalLogic.heldXpPoints(Integer.MAX_VALUE, 0.0f) > 0); // admin levels do not overflow
+    }
+
+    @Test
+    void columnsWithinStartsAtTheTargetAndWorksOutward() {
+        int[][] columns = SurvivalLogic.columnsWithin(4);
+        assertEquals(49, columns.length);
+        assertEquals(0, columns[0][0]);
+        assertEquals(0, columns[0][1]);
+        int last = 0;
+        for (int[] c : columns) {
+            int d = c[0] * c[0] + c[1] * c[1];
+            assertTrue(d >= last && d <= 16);
+            last = d;
+        }
+    }
+
+    /** A skeleton's arrow and a creeper's blast carry the same bonus as a zombie's fist at that distance. */
+    @Test
+    void indirectDamageFollowsTheMeleeCurve() {
+        for (double[] row : new double[][]{{0, 1.0}, {500, 1.5}, {1000, 2.0}, {2000, 3.0}}) {
+            double melee = SurvivalLogic.mobPowerMultiplier(row[0], 0.001, 60.0, 1.0);
+            assertEquals(row[1], SurvivalLogic.indirectDamageMultiplier(melee, 1.0), 1e-9);
+            assertEquals(1.0, SurvivalLogic.indirectDamageMultiplier(melee, 0.0), 1e-9, "0 = vanilla");
+        }
+        assertEquals(2.0, SurvivalLogic.indirectDamageMultiplier(3.0, 0.5), 1e-9, "only the bonus is scaled");
+        assertEquals(1.0, SurvivalLogic.indirectDamageMultiplier(3.0, -4.0), 1e-9, "never below vanilla");
+        assertEquals(1.0, SurvivalLogic.indirectDamageMultiplier(0.5, 1.0), 1e-9);
+    }
+
+    /** A reload rebuilds the XP multiplier from the saved damage bonus: it must be the one from the spawn. */
+    @Test
+    void xpMultiplierIsRecoveredFromTheSavedDamageBonus() {
+        for (double exponent : new double[]{1.0, 1.5}) {
+            for (double beyond : new double[]{300, 2000, 5000}) {
+                double damage = SurvivalLogic.mobPowerMultiplier(beyond, 0.001, 60.0, exponent);
+                double back = SurvivalLogic.beyondFromDamageBonus(damage - 1.0, 0.001, exponent);
+                assertEquals(SurvivalLogic.mobPowerMultiplier(beyond, 0.0015, 20.0, exponent),
+                        SurvivalLogic.mobPowerMultiplier(back, 0.0015, 20.0, exponent), 1e-9);
+            }
+        }
+    }
 }

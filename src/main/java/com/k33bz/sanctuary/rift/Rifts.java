@@ -39,6 +39,7 @@ public final class Rifts {
 
     /** Per-player travel cooldown (game-time tick until which travel is suppressed). */
     private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
+    private static final long REFUSED_COOLDOWN = 200L; // 10s between refusals while standing in a rift
 
     /**
      * Per-player latch: the id of the rift they most recently ARRIVED on. While they stand on it we
@@ -52,6 +53,11 @@ public final class Rifts {
         COOLDOWN.remove(id);
         ARRIVED_ON.remove(id);
         RiftPortals.forget(id);
+    }
+
+    /** {@code id} was put down at this rift by something other than a crossing: don't pull them back in. */
+    static void markArrived(UUID id, String riftId) {
+        ARRIVED_ON.put(id, riftId);
     }
 
     // Rift creation is no longer a player action — the world's ruined portals ARE the gateways
@@ -77,6 +83,9 @@ public final class Rifts {
                 RiftSeal.sweep(psl, player); // clear any Nether/End portal block inside the gathering world
             }
             String dim = player.level().dimension().identifier().toString();
+            if (dim.equals(cfg.riftDimension)) {
+                RiftReset.markSeen(player);
+            }
             double px = player.getX();
             double py = player.getY();
             double pz = player.getZ();
@@ -117,12 +126,12 @@ public final class Rifts {
 
     private static void travel(MinecraftServer server, SanctuaryConfig cfg, ServerPlayer player,
                                RiftStore.Rift from, long now) {
-        // Re-entry lockout: while a weekly reset is in flight, refuse any crossing that would enter
-        // or leave the gathering world (an entry mid-clear invites a chunk-load race; the evacuator
-        // handles anyone already inside).
-        if (RiftReset.travelLocked()
-                && (cfg.riftDimension.equals(from.dim) || !from.linked
-                        || cfg.riftDimension.equals(from.linkDim))) {
+        // Every refusal below returns; without this it would be repeated on each pass, about once a second.
+        COOLDOWN.put(player.getUUID(), now + REFUSED_COOLDOWN);
+        // Lockout while a reset is in flight (see RiftRules.travelLocked for what stays open when).
+        boolean leaving = cfg.riftDimension.equals(from.dim);
+        if (RiftReset.travelLocked(leaving)
+                && (leaving || !from.linked || cfg.riftDimension.equals(from.linkDim))) {
             player.sendSystemMessage(hint("The gathering world is being remade — try again shortly."));
             return;
         }

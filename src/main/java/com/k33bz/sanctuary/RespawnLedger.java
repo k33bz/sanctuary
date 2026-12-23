@@ -35,9 +35,14 @@ public final class RespawnLedger {
     public static Update update(double prevEscalation, double minutesPlayed, double decayPer10Min,
                                 int milestonesNow, int prevMilestones, double perDeath) {
         double e = SurvivalLogic.decayedEscalation(prevEscalation, minutesPlayed, decayPer10Min);
-        if (milestonesNow > prevMilestones) {
+        if (cleansed(milestonesNow, prevMilestones)) {
             e = 0.0; // a new milestone cleanses the death toll
         }
         return new Update(e, e + perDeath);
+    }
+
+    /** True when more milestones are held than at the last ledger update: the toll clears. */
+    public static boolean cleansed(int milestonesNow, int prevMilestones) {
+        return milestonesNow > prevMilestones;
     }
 }

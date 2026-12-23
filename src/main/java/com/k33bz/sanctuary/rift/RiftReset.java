@@ -11,6 +11,7 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.level.ChunkPos;
@@ -61,6 +62,8 @@ public final class RiftReset {
 
     private enum State { IDLE, WARN, EVACUATE, UNLOAD, FLUSH_PRE, ENUMERATE, CLEAR, FLUSH_POST }
 
+    private static final String PHASE_CLEARING = "CLEARING"; // RiftStore.resetPhase once chunks are being wiped
+
     private static State state = State.IDLE;
     private static boolean dryRun = false;
     private static boolean manualPending = false;
@@ -92,11 +95,11 @@ public final class RiftReset {
     private static RiftSnapshot snapshot = null; // pristine snapshot to RESTORE from; null = clear+regen
 
     private static long tickCounter = 0;
-    private static final long RETRY_BACKOFF_TICKS = 6000; // ~5 min: retry a transiently-aborted run soon
+    private static int abortsInARow = 0;
 
-    /** True while a reset is anywhere in flight — rift travel into/out of resource_world is refused. */
-    public static boolean travelLocked() {
-        return state != State.IDLE;
+    /** Is the way into ({@code leaving} = out of) the gathering world shut? See {@link RiftRules}. */
+    public static boolean travelLocked(boolean leaving) {
+        return RiftRules.travelLocked(state != State.IDLE, state == State.WARN, dryRun, leaving);
     }
 
     // ---- command entry points (gamemaster-gated in SanctuaryCommands) ----
@@ -278,6 +281,18 @@ public final class RiftReset {
                 rw.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false);
             }
         }
+        // A pearl renews a chunk ticket for as long as its owner is online, wherever they are. Every
+        // tick, because a player logging in brings theirs back.
+        for (var pearl : rw.getEntities(EntityTypes.ENDER_PEARL, e -> true)) {
+            pearl.discard();
+        }
+        // Dead players drop out of the level by themselves after a second, but one whose bed is in here
+        // respawns in here. Same for anyone teleported in.
+        for (ServerPlayer p : new ArrayList<>(rw.players())) {
+            if (!p.isDeadOrDying()) {
+                evacuate(server, cfg, p);
+            }
+        }
         if (scc.chunkMap.size() == 0 && !scc.hasActiveTickets() && rw.players().isEmpty()) {
             enter(State.FLUSH_PRE, now);
         } else if (now - stateEnteredTick > cfg.riftResetUnloadTimeoutTicks) {
@@ -329,6 +344,10 @@ public final class RiftReset {
                         + "(preserving {} pad chunks). Writing nothing.", toClear.size(), regionsScanned, preserved.size());
                 finishDone(server, cfg, true /*no lastReset bump for dry-run*/);
                 return;
+            }
+            if (!toClear.isEmpty()) {
+                RiftStore.get().resetPhase = PHASE_CLEARING; // a stop from here on leaves some new ground
+                RiftStore.get().save();
             }
             enter(toClear.isEmpty() ? State.FLUSH_POST : State.CLEAR, now);
         }
@@ -389,6 +408,9 @@ public final class RiftReset {
             rw.noSave = false;
         }
         restoreForced();
+        if (!dryRun) {
+            abortsInARow = 0;
+        }
         if (clearedCount > 0) {
             com.k33bz.sanctuary.grave.Graves.markDisplaysLost(cfg.riftDimension);
         }
@@ -412,25 +434,40 @@ public final class RiftReset {
             rw.noSave = false;
         }
         restoreForced();
-        if (clearedCount > 0 && Sanctuary.CONFIG != null) {
-            com.k33bz.sanctuary.grave.Graves.markDisplaysLost(Sanctuary.CONFIG.riftDimension);
+        if (clearedCount > 0) {
+            afterPartialClear(store);
         }
-        // Retry in ~RETRY_BACKOFF_TICKS rather than skipping a full interval, so a transient blocker (an
-        // AFK player dead on the respawn screen, a slow flush) self-heals; a persistently-broken run just
-        // re-aborts every ~5 min (logged), never spins per-tick.
+        // Retry soon rather than skipping a full interval, so a transient blocker (a slow flush) self-heals.
+        // Each retry warns and evicts everyone again, so a blocker that stays ends the retries.
         if (!dryRun) {
             SanctuaryConfig cfg = Sanctuary.CONFIG;
-            long interval = cfg != null ? cfg.riftResetIntervalTicks : 0L;
-            // Clamp: lastResetTick < 0 is the reserved "never reset" sentinel that tickIdle's due-check and
-            // status() both gate on. On a young world (game time < interval) the backoff arithmetic goes
-            // negative, which would silently disarm the retry AND every future weekly reset until restart.
-            store.lastResetTick = Math.max(0L, now - interval + Math.min(interval, RETRY_BACKOFF_TICKS));
+            abortsInARow++;
+            store.lastResetTick = RiftRules.lastResetAfterAbort(now,
+                    cfg != null ? cfg.riftResetIntervalTicks : 0L, abortsInARow);
+            if (abortsInARow >= RiftRules.MAX_ABORTS_IN_A_ROW) {
+                Sanctuary.LOGGER.error("[sanctuary] rift reset failed {} times in a row: no more automatic"
+                        + " retries before the next scheduled reset. Start one by hand with /sanctuaryrift reset.",
+                        abortsInARow);
+                abortsInARow = 0;
+            }
         }
         store.resetPhase = "IDLE";
         store.save();
         Sanctuary.LOGGER.warn("[sanctuary] rift reset ABORTED ({}). World left intact; {} chunks had been cleared.",
                 reason, clearedCount);
         teardown();
+    }
+
+    /**
+     * Some chunks are new ground although the run did not finish. Whoever logged out in one needs the
+     * same login rescue as after a full reset, and the headstones there need raising again.
+     */
+    private static void afterPartialClear(RiftStore store) {
+        store.resetEpoch++;
+        pruneSeen(store);
+        if (Sanctuary.CONFIG != null) {
+            com.k33bz.sanctuary.grave.Graves.markDisplaysLost(Sanctuary.CONFIG.riftDimension);
+        }
     }
 
     /** Re-apply the forceloads we dropped in UNLOAD so weekly resets don't destroy players' chunk-loaders. */
@@ -643,7 +680,15 @@ public final class RiftReset {
             }
         }
         if (best != null && "minecraft:overworld".equals(best.linkDim)) {
-            return new double[]{best.linkX + 0.5, best.linkY, best.linkZ + 0.5};
+            BlockPos land = new BlockPos(best.linkX, best.linkY, best.linkZ);
+            RiftStore.Rift there = store.riftAt(best.linkDim, land);
+            if (there != null) {
+                Rifts.markArrived(p.getUUID(), there.id);
+                if (there.portal) {
+                    land = RiftPortals.safeLandingNear(server.overworld(), there.x, there.y, there.z, there.h);
+                }
+            }
+            return new double[]{land.getX() + 0.5, land.getY(), land.getZ() + 0.5};
         }
         // No linked rift (rare — every resource rift is normally linked): drop them on the overworld
         // surface at the same x,z (safe column, no dependency on the version-specific world-spawn API).
@@ -673,16 +718,14 @@ public final class RiftReset {
         }
         // A reset is in flight: never force-load a chunk into the dimension being drained (it would
         // abort the run + strand the player). Evacuate them to the overworld instead of an in-place rescue.
-        if (travelLocked()) {
-            double[] d = overworldDestFor(server, cfg, p);
-            p.teleportTo(server.overworld(), d[0], d[1], d[2], Set.<Relative>of(), p.getYRot(), p.getXRot(), false);
+        if (travelLocked(true)) {
+            evacuate(server, cfg, p);
             return;
         }
         RiftStore store = RiftStore.get();
         String uuid = p.getStringUUID();
-        int seen = store.resetSeen.getOrDefault(uuid, -1);
-        if (seen >= store.resetEpoch) {
-            return; // already accounted for this epoch
+        if (!RiftRules.missedReset(store.resetSeen.get(uuid), store.resetEpoch)) {
+            return; // the ground is as they left it
         }
         Set<Long> pad = new HashSet<>();
         computePreserved(cfg, store, pad);
@@ -701,6 +744,18 @@ public final class RiftReset {
         store.save();
     }
 
+    /**
+     * {@code p} stands on the current ground, so their next login needs no rescue unless a reset comes
+     * first. Driven from {@link Rifts#tick} rather than from the disconnect, so a crash loses nothing.
+     */
+    static void markSeen(ServerPlayer p) {
+        RiftStore store = RiftStore.get();
+        if (RiftRules.missedReset(store.resetSeen.get(p.getStringUUID()), store.resetEpoch)) {
+            store.resetSeen.put(p.getStringUUID(), store.resetEpoch);
+            store.save();
+        }
+    }
+
     private static void pruneSeen(RiftStore store) {
         store.resetSeen.entrySet().removeIf(e -> e.getValue() < store.resetEpoch - 1);
     }
@@ -716,6 +771,9 @@ public final class RiftReset {
         if (!"IDLE".equals(store.resetPhase)) {
             Sanctuary.LOGGER.warn("[sanctuary] rift reset: found interrupted reset (phase={}); "
                     + "partial clears are safe, will re-run on next schedule", store.resetPhase);
+            if (PHASE_CLEARING.equals(store.resetPhase)) {
+                afterPartialClear(store);
+            }
             store.resetPhase = "IDLE";
             store.save();
         }

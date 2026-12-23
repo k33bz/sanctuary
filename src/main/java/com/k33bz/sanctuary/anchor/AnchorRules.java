@@ -1,5 +1,8 @@
 package com.k33bz.sanctuary.anchor;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Pure, game-independent anchor rules (no Minecraft types; tested in {@code AnchorRulesTest}).
  */
@@ -24,6 +27,37 @@ public final class AnchorRules {
     /** An entry written before anchors recorded their height and owner. */
     public static boolean isLegacy(int y, String ownerId) {
         return y == 0 && ownerId == null;
+    }
+
+    /** Most leftovers kept per player (see {@link #remember}); the anchor cap keeps real lists far shorter. */
+    public static final int LEFTOVERS_MAX = 16;
+
+    /** Fuel ticks an anchor leaves behind when it ends: what was still banked, 0 if it was dormant. */
+    public static long leftoverTicks(long expiry, long now) {
+        return Math.max(0L, expiry - now);
+    }
+
+    /**
+     * Note what one more removed crystal had left. {@code leftovers} stays sorted, lowest first; past
+     * {@link #LEFTOVERS_MAX} the fullest is forgotten, so a spent crystal never becomes a fresh one.
+     */
+    public static void remember(List<Long> leftovers, long ticks) {
+        leftovers.add(ticks);
+        Collections.sort(leftovers);
+        while (leftovers.size() > LEFTOVERS_MAX) {
+            leftovers.removeLast();
+        }
+    }
+
+    /**
+     * Fuel ticks the next crystal of a player with these leftovers starts with: the lowest of them,
+     * never more than a fresh crystal's {@code startHours}. No leftovers (null or empty) = fresh.
+     * Without this, breaking a crystal and placing it again was a free daily refill, and revived a
+     * dormant sanctuary without the dragon egg.
+     */
+    public static long startTicks(List<Long> leftovers, double startHours) {
+        long fresh = (long) (startHours * AnchorFuel.TICKS_PER_HOUR);
+        return leftovers == null || leftovers.isEmpty() ? fresh : Math.max(0L, Math.min(fresh, leftovers.getFirst()));
     }
 
     /**

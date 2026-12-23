@@ -46,7 +46,7 @@ public final class AnchorDialog {
                 (anchor.name != null && !anchor.name.isBlank() ? "\"" + anchor.name + "\"\n" : "")
                         + "Owner: " + who).withStyle(ChatFormatting.GRAY);
         status.append(Component.literal("\n" + t[0]).withStyle(ChatFormatting.valueOf(t[1])));
-        if (!anchor.isExempt()) {
+        if (anchor.needsFuel()) {
             double cap = cfg == null ? 1536.0 : cfg.anchorMaxFuelHours;
             status.append(Component.literal(String.format(Locale.ROOT,
                     "\n%.1f h banked (cap %.0f h)", anchor.hoursLeft(now), cap))
@@ -64,7 +64,7 @@ public final class AnchorDialog {
         body.add(new PlainMessage(status, 250));
 
         List<ActionButton> buttons = new ArrayList<>();
-        if (!anchor.isExempt()) {
+        if (anchor.needsFuel()) {
             boolean dormant = !anchor.isActive(now);
             if (!dormant) {
                 buttons.add(feedButton("Feed 1 emerald (+" + hrs(cfg == null ? 2.5 : cfg.anchorHoursPerEmerald) + ")",

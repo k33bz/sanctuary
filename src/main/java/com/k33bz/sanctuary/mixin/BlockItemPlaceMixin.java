@@ -17,6 +17,7 @@ import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.anchor.AnchorInteraction;
 import com.k33bz.sanctuary.anchor.AnchorState;
 import com.k33bz.sanctuary.anchor.SanctuaryCrystal;
+import com.k33bz.sanctuary.anchor.WildMembrane;
 import com.k33bz.sanctuary.siege.DoorRegistry;
 
 /**
@@ -43,9 +44,22 @@ public class BlockItemPlaceMixin {
         // the break-side protection). Runs BEFORE the crystal gate so it also blocks anchor crystals
         // being planted inside someone's cemetery.
         if (Sanctuary.CONFIG != null && Sanctuary.CONFIG.gravesEnabled
-                && com.k33bz.sanctuary.grave.Graves.isProtectedYardRegion(
+                && com.k33bz.sanctuary.grave.Graves.inYardRegion(
                         level.dimension().identifier().toString(), context.getClickedPos())) {
             deny(player, context, "You cannot build in a consecrated graveyard.");
+            cir.setReturnValue(InteractionResult.FAIL);
+            return;
+        }
+        if (context.getItemInHand().is(net.minecraft.world.item.Items.WITHER_SKELETON_SKULL)
+                && com.k33bz.sanctuary.rift.RiftWorldgen.isGathering(Sanctuary.CONFIG, level.dimension())) {
+            deny(player, context, "No Wither will rise in the gathering world.");
+            cir.setReturnValue(InteractionResult.FAIL);
+            return;
+        }
+        // A head broken again keeps its profile but not its fire resistance, so a placed raw membrane
+        // would burn up in the lava it has to be tempered in.
+        if (WildMembrane.isRaw(context.getItemInHand())) {
+            deny(player, context, "Temper it in a cauldron of lava. Placed, it would lose its fire resistance.");
             cir.setReturnValue(InteractionResult.FAIL);
             return;
         }
@@ -145,10 +159,18 @@ public class BlockItemPlaceMixin {
             // anchor (server owners play survival as ops — that shouldn't skip upkeep).
             boolean exempt = placer.isCreative()
                     || Permissions.check(placer, "sanctuary.anchor.admin", false);
-            long expiry = exempt || !Sanctuary.CONFIG.anchorUpkeepEnabled ? -1L
-                    : level.getGameTime() + (long) (Sanctuary.CONFIG.anchorStartHours * 72000.0);
+            boolean fueled = !exempt && Sanctuary.CONFIG.anchorUpkeepEnabled;
+            String placerId = placer.getUUID().toString();
+            long start = AnchorState.get().startTicks(placerId, Sanctuary.CONFIG.anchorStartHours);
+            // At least 1: an expiry of 0 would mean eternal, and "now" means dormant.
+            long expiry = fueled ? Math.max(1L, level.getGameTime() + start) : -1L;
             AnchorState.get().ensureRegistered(pos, expiry,
-                    placer.getGameProfile().name(), placer.getUUID().toString());
+                    placer.getGameProfile().name(), placerId);
+            com.k33bz.sanctuary.grave.Graves.adoptYard(level, AnchorState.get().anchorAt(level, pos));
+            if (fueled) {
+                com.k33bz.sanctuary.anchor.AnchorUpkeep.announceStart(placer, start,
+                        Sanctuary.CONFIG.anchorStartHours);
+            }
             AnchorInteraction.playConversionEffect(level.getServer(), pos);
             AnchorInteraction.spawnAnchorDisplays(level.getServer(), pos);
             if (!exempt) {

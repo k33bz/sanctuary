@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.fabricmc.loader.api.FabricLoader;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,6 +25,8 @@ public final class PlayerProgress {
 
     /** uuid -> anchor cap (absent = base). */
     private static Map<String, Integer> caps;
+    /** The unreadable file is still in place: saving would overwrite the only copy. */
+    private static boolean saveBlocked = false;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -77,16 +80,24 @@ public final class PlayerProgress {
                 if (data != null) {
                     return data;
                 }
+                throw new IOException("the file is empty");
             }
         } catch (IOException | RuntimeException e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load player progress; starting empty", e);
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the anchor caps; everyone is back at the base cap. {}",
+                    kept != null ? "The damaged file was kept as " + kept
+                            : path() + " could not be moved aside, so cap changes are not saved", e);
         }
         return new HashMap<>();
     }
 
     private static void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(caps()));
+            StoreIO.writeAtomic(path(), GSON.toJson(caps()));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save player progress", e);
         }

@@ -61,6 +61,8 @@ public final class StatBoards {
     private static List<Board> boards;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static int tickCounter = 0;
+    /** The file could not be read and could not be set aside either: do not write over it. */
+    private static boolean saveBlocked = false;
 
     private static Path path() {
         return FabricLoader.getInstance().getConfigDir().resolve("sanctuary_boards.json");
@@ -74,7 +76,10 @@ public final class StatBoards {
                             new TypeToken<List<Board>>() { }.getType());
                 }
             } catch (Exception e) {
-                Sanctuary.LOGGER.warn("[sanctuary] could not read stat boards", e);
+                Path kept = StoreIO.quarantine(path());
+                saveBlocked = kept == null;
+                Sanctuary.LOGGER.error("[sanctuary] Could not read the stat boards; starting empty. The old file: {}",
+                        kept == null ? path() + " (left in place, nothing will be saved)" : kept, e);
             }
             if (boards == null) {
                 boards = new ArrayList<>();
@@ -84,8 +89,11 @@ public final class StatBoards {
     }
 
     private static void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(boards()));
+            StoreIO.writeAtomic(path(), GSON.toJson(boards()));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] could not save stat boards", e);
         }

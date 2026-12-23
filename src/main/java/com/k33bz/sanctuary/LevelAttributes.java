@@ -14,8 +14,10 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
  * Applies leveling-driven survivability to a player as real, vanilla-rendered attributes:
  * bonus max-health hearts, armor icons, and an absorption "XP shield".
  *
- * <p>Modifiers are <em>transient</em> (not saved to the player file) and re-applied on an interval,
- * so they always reflect the current XP level and cleanly disappear when a system is toggled off.
+ * <p>Modifiers are re-applied on an interval, so they always reflect the current XP level and cleanly
+ * disappear when a system is toggled off. They are <em>transient</em> (not saved to the player file)
+ * except max health: health is clamped to the maximum while the player file loads, so without the saved
+ * bonus every relog would cut a player back to 20 HP. A stale saved bonus is replaced on the first pass.
  */
 public final class LevelAttributes {
     private LevelAttributes() {
@@ -31,13 +33,13 @@ public final class LevelAttributes {
         int[] milestones = cfg.milestonesArray();
 
         double healthBonus = cfg.heartsEnabled ? SurvivalLogic.bonusHealth(level, milestones, cfg.hpPerMilestone) : 0.0;
-        setModifier(player, Attributes.MAX_HEALTH, HEALTH_ID, cfg.heartsEnabled, healthBonus);
+        setModifier(player, Attributes.MAX_HEALTH, HEALTH_ID, cfg.heartsEnabled, healthBonus, true);
 
         double armor = cfg.armorEnabled ? SurvivalLogic.armorForLevel(level, cfg.armorPerLevel, cfg.armorMax) : 0.0;
-        setModifier(player, Attributes.ARMOR, ARMOR_ID, cfg.armorEnabled, armor);
+        setModifier(player, Attributes.ARMOR, ARMOR_ID, cfg.armorEnabled, armor, false);
 
         double oxygen = cfg.breathEnabled ? SurvivalLogic.oxygenBonusForLevel(level, cfg.oxygenPerLevel, cfg.oxygenMax) : 0.0;
-        setModifier(player, Attributes.OXYGEN_BONUS, OXYGEN_ID, cfg.breathEnabled, oxygen);
+        setModifier(player, Attributes.OXYGEN_BONUS, OXYGEN_ID, cfg.breathEnabled, oxygen, false);
 
         // Max-health modifier is applied above, so getMaxHealth() already includes the bonus hearts.
         // Clamp current health if a milestone was lost (e.g. XP drained below it).
@@ -96,14 +98,19 @@ public final class LevelAttributes {
     }
 
     private static void setModifier(ServerPlayer player, Holder<Attribute> attribute, Identifier id,
-                                    boolean enabled, double amount) {
+                                    boolean enabled, double amount, boolean saved) {
         AttributeInstance inst = player.getAttribute(attribute);
         if (inst == null) {
             return;
         }
         inst.removeModifier(id); // clear any prior value so we never stack
         if (enabled && amount != 0.0) {
-            inst.addTransientModifier(new AttributeModifier(id, amount, AttributeModifier.Operation.ADD_VALUE));
+            AttributeModifier modifier = new AttributeModifier(id, amount, AttributeModifier.Operation.ADD_VALUE);
+            if (saved) {
+                inst.addPermanentModifier(modifier);
+            } else {
+                inst.addTransientModifier(modifier);
+            }
         }
     }
 }

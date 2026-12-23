@@ -14,3 +14,6 @@ accessible	field	net/minecraft/server/level/ServerLevel	entityManager	Lnet/minec
 accessible	field	net/minecraft/world/level/entity/PersistentEntitySectionManager	permanentStorage	Lnet/minecraft/world/level/entity/EntityPersistentStorage;
 accessible	field	net/minecraft/world/level/chunk/storage/EntityStorage	simpleRegionStorage	Lnet/minecraft/world/level/chunk/storage/SimpleRegionStorage;
 accessible	field	net/minecraft/world/level/chunk/storage/SectionStorage	simpleRegionStorage	Lnet/minecraft/world/level/chunk/storage/SimpleRegionStorage;
+
+# Graves: a player and the grave store are written together whenever items move between them.
+accessible	method	net/minecraft/server/players/PlayerList	save	(Lnet/minecraft/server/level/ServerPlayer;)V

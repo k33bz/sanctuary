@@ -2,7 +2,7 @@
 
 *A Zugzuggin' original.*
 
-Rabid hens lay **Feral Eggs**: still vanilla eggs, named plainly "Feral Egg" — the **name
+Rabid hens lay **Feral Eggs**: still vanilla eggs (white, brown or blue, as the hen lays), named plainly "Feral Egg" — the **name
 color is the tier** (gold Savage, red Ferocious, dark red Nightmare) and the **gold stars in
 the tooltip are the quality**. Colors can't be forged on an anvil; fakes stay fake. Dropped
 feral eggs smolder with a faint red mote.
@@ -10,7 +10,8 @@ feral eggs smolder with a faint red mote.
 ## The gamble
 
 Vanilla's 1-in-8 egg→chick odds are untouched. When a chick does hatch from a feral egg, the
-star table decides what it is (normal chick / bloodline tier −1 / same / +1):
+star table decides what it is (normal chick / bloodline tier −1 / same / +1). In vanilla's rare
+four-chick hatch each chick rolls for itself; babies born near the egg never count:
 
 | Stars | Normal | Down | Same | Up |
 |---|---|---|---|---|

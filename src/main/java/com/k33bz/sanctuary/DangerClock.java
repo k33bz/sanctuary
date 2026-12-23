@@ -32,6 +32,8 @@ public final class DangerClock {
 
     private static volatile long occupiedTicks = 0L;
     private static long lastSaved = 0L;
+    /** The file could not be read and could not be set aside either: do not write over it. */
+    private static boolean saveBlocked = false;
 
     /** Persisted shape; public field for trivial Gson (de)serialization. */
     private static final class State {
@@ -59,7 +61,11 @@ public final class DangerClock {
             }
         } catch (Exception e) {
             // Starting age at 0 is the safe direction (softer, not harder), so a bad read is non-fatal.
-            Sanctuary.LOGGER.warn("[sanctuary] could not load the danger clock; starting age at 0", e);
+            // The old file is set aside: the next checkpoint would otherwise write 0 over it.
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the danger clock; starting age at 0. The old file: {}",
+                    kept == null ? path() + " (left in place, nothing will be saved)" : kept, e);
         }
         lastSaved = occupiedTicks;
     }
@@ -83,6 +89,9 @@ public final class DangerClock {
 
     /** Persist the counter (periodic checkpoint, reset, and server stop). */
     public static void save() {
+        if (saveBlocked) {
+            return;
+        }
         Path p = path();
         Path tmp = p.resolveSibling(p.getFileName().toString() + ".tmp");
         try {

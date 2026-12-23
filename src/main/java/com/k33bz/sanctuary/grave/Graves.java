@@ -18,10 +18,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.levelgen.Heightmap;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
 import com.k33bz.sanctuary.StatBoards;
+import com.k33bz.sanctuary.StoreIO;
 import com.k33bz.sanctuary.SurvivalLogic;
 
 import java.io.IOException;
@@ -69,6 +72,13 @@ public final class Graves {
         public List<JsonElement> items = new ArrayList<>();
         /** displays spawned flag — false when the grave moved and old displays may linger. */
         public boolean displaysFresh;
+        /**
+         * True once this grave's headstone has been raised in the grave's own dimension (0.8.16).
+         * Older graves outside the overworld had theirs raised in the overworld at the same XYZ.
+         */
+        public boolean displaysInOwnDim;
+        /** A pre-0.8.16 headstone still stands in the overworld and must be cleared once loaded. */
+        public boolean overworldGhost;
         /** Death-cause category id ({@link GraveEpitaph.Cause}); null on legacy graves = generic. */
         public String deathCause;
         /** Killer mob name for a MOB death (e.g. "skeleton"); null otherwise. */
@@ -83,6 +93,8 @@ public final class Graves {
         /** The ground block that was under the plot BEFORE flora replaced it (graveyard graves only),
          *  so it can be restored on loot/remove/relocate/clear. Null = never replaced. */
         public String originalGround;
+        /** Everything readable was taken; only {@link #items} this server cannot parse are left. */
+        public boolean unreadable;
     }
 
     public static final class Yard {
@@ -100,6 +112,10 @@ public final class Graves {
          * consecration upgrades it in place. Legacy yards default false.
          */
         public boolean auto;
+        /** Raised by a player's effigy: only these are ever given up. Older yards do not say, so they stay. */
+        public boolean byRitual;
+        /** When the yard's anchor ended (epoch ms); 0 = it has one, or lost it before this was recorded. */
+        public long orphanedAtMs;
     }
 
     public static final class Store {
@@ -116,7 +132,8 @@ public final class Graves {
     // --- coalesced, off-thread persistence ----------------------------------------------------
     // A mutation only flags the store dirty (O(1)); the O(n) serialize runs at most once per
     // FLUSH_INTERVAL_TICKS on the server tick, and the disk write is handed to this daemon thread.
-    // Death-spam can therefore no longer stall the tick with a per-death full-store write.
+    // Only a death, claim or rob waits for its write, because the player's file is saved with it
+    // (see saveTransfer).
     private static final java.util.concurrent.ExecutorService SAVE_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "sanctuary-graves-io");
@@ -130,6 +147,8 @@ public final class Graves {
     // near-fresh for external readers (leaderboards etc.). Under a *sustained* death rate this caps
     // writes at ~1/s, which is trivial; bursts still collapse to one serialize per window.
     private static final int FLUSH_INTERVAL_TICKS = 20;
+    /** The damaged store file could not be moved aside: writing would destroy it, so nothing is saved. */
+    private static boolean unsaveable = false;
 
     private static Path path() {
         return FabricLoader.getInstance().getConfigDir().resolve("sanctuary_graves.json");
@@ -142,13 +161,99 @@ public final class Graves {
                     store = GSON.fromJson(Files.readString(path()), new TypeToken<Store>() { }.getType());
                 }
             } catch (Exception e) {
-                Sanctuary.LOGGER.warn("[sanctuary] could not read graves store", e);
+                Path aside = StoreIO.quarantine(path());
+                unsaveable = aside == null;
+                Sanctuary.LOGGER.error("[sanctuary] could not read the graves store; {}", unsaveable
+                        ? "it could not be moved aside either, so no grave is made or saved until it is fixed"
+                        : "kept it as " + aside.getFileName() + " and starting empty", e);
             }
             if (store == null) {
                 store = new Store();
             }
+            migrateDimensionIds(store);
+            markMisplacedHeadstones(store);
         }
         return store;
+    }
+
+    /** Carry graves and yards across a rename of the gathering world, as {@code RiftStore} does for rifts. */
+    private static void migrateDimensionIds(Store s) {
+        SanctuaryConfig cfg = Sanctuary.CONFIG;
+        if (cfg == null) {
+            return;
+        }
+        int moved = 0;
+        for (Grave g : s.graves) {
+            String dim = GraveRules.currentDim(g.dim, cfg.riftDimension, cfg.riftDimensionLegacyIds);
+            if (!Objects.equals(dim, g.dim)) {
+                g.dim = dim;
+                moved++;
+            }
+        }
+        for (Yard y : s.yards) {
+            String dim = GraveRules.currentDim(y.dim, cfg.riftDimension, cfg.riftDimensionLegacyIds);
+            if (!Objects.equals(dim, y.dim)) {
+                y.dim = dim;
+                moved++;
+            }
+        }
+        if (moved > 0) {
+            dirty = true;
+            Sanctuary.LOGGER.warn("[sanctuary] moved {} grave(s) and yard(s) onto the renamed gathering world {}",
+                    moved, cfg.riftDimension);
+        }
+    }
+
+    /**
+     * Upgrade step for graves saved before 0.8.16: outside the overworld their headstone went up in
+     * the overworld. Flag the stray for removal and have the sweep raise a real one at the grave.
+     */
+    private static void markMisplacedHeadstones(Store s) {
+        for (Grave g : s.graves) {
+            if (g != null && !g.displaysInOwnDim && !OVERWORLD.equals(g.dim)) {
+                g.displaysInOwnDim = true;
+                g.overworldGhost = true;
+                g.displaysFresh = false;
+                dirty = true;
+            }
+        }
+    }
+
+    private static final String OVERWORLD = "minecraft:overworld";
+
+    /** Is this grave in {@code level}'s dimension? */
+    public static boolean isIn(Grave grave, net.minecraft.world.level.Level level) {
+        return level.dimension().identifier().toString().equals(grave.dim);
+    }
+
+    /** Remove a headstone cluster (all entities sharing {@code tag}) standing around {@code part}. */
+    public static void discardStray(ServerLevel level, net.minecraft.world.entity.Entity part, String tag) {
+        for (var e : level.getEntities((net.minecraft.world.entity.Entity) null,
+                part.getBoundingBox().inflate(3.0), x -> x.entityTags().contains(tag))) {
+            e.discard();
+        }
+    }
+
+    /**
+     * The gathering world was remade: every headstone in the cleared chunks is gone although the
+     * graves themselves live on in the store. Have the sweep raise them again.
+     */
+    public static void markDisplaysLost(String dim) {
+        boolean any = false;
+        for (Grave g : store().graves) {
+            if (Objects.equals(g.dim, dim) && !g.looted && !g.heldByKeeper) {
+                g.displaysFresh = false;
+                any = true;
+            }
+        }
+        if (any) {
+            save();
+        }
+    }
+
+    /** Loaded, entities included: headstones are entities, and those load after their chunk. */
+    private static boolean entitiesReady(ServerLevel level, BlockPos pos) {
+        return level.isLoaded(pos) && level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.pack(pos));
     }
 
     /**
@@ -210,21 +315,51 @@ public final class Graves {
         }
     }
 
-    /** Atomic write: temp file + ATOMIC_MOVE so a crash mid-write never leaves a truncated store. */
-    private static void writeAtomic(String json) {
-        try {
-            Path p = path();
-            Path tmp = p.resolveSibling(p.getFileName().toString() + ".tmp");
-            Files.writeString(tmp, json);
-            try {
-                Files.move(tmp, p, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException amns) {
-                Files.move(tmp, p, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException e) {
-            Sanctuary.LOGGER.warn("[sanctuary] could not write graves store", e);
+    /** Write the store ({@link StoreIO}). On failure it stays dirty, so the next flush tries again. */
+    private static boolean writeAtomic(String json) {
+        if (unsaveable) {
+            return false;
         }
+        try {
+            StoreIO.writeAtomic(path(), json);
+            return true;
+        } catch (IOException e) {
+            dirty = true;
+            Sanctuary.LOGGER.warn("[sanctuary] could not write graves store: {}", e.toString());
+            return false;
+        }
+    }
+
+    /**
+     * Items just moved between a player and a grave: write both sides now. Vanilla saves a player only
+     * every few minutes, so a hard kill used to find one side new and the other old, and the items on
+     * neither. The RECEIVING side is written first: a kill between the two writes leaves the items on
+     * both sides (a duplicate), never on neither. Stacks that did not fit and dropped at the player's
+     * feet are the exception: those are saved with the chunk, like any dropped item.
+     */
+    static void saveTransfer(ServerPlayer player, boolean intoGrave) {
+        var players = player.level().getServer().getPlayerList();
+        if (!intoGrave) {
+            players.save(player);
+            writeNow();
+        } else if (writeNow()) {
+            players.save(player); // (if the store was not written, the old player file still has the items)
+        }
+    }
+
+    /** Write the store and wait for it, behind any write already queued. */
+    private static boolean writeNow() {
+        dirty = false;
+        try {
+            String json = GSON.toJson(store());
+            return SAVE_IO.submit(() -> writeAtomic(json)).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            Sanctuary.LOGGER.warn("[sanctuary] could not save graves", e);
+        }
+        dirty = true;
+        return false;
     }
 
     // --- capture ---
@@ -232,27 +367,39 @@ public final class Graves {
     /**
      * Seal the dying player's inventory into a grave. Called from the death gate AFTER the
      * lethal-save decision, BEFORE vanilla scatters drops; the inventory is cleared here so
-     * nothing hits the ground. No grave for empty inventories.
+     * nothing hits the ground. No grave for empty inventories. What is not sealed stays in the
+     * inventory for vanilla to deal with: Curse of Vanishing destroys its item, the rest drops.
      */
     public static void capture(ServerPlayer player, SanctuaryConfig cfg,
                                net.minecraft.world.damagesource.DamageSource source) {
+        store();
+        if (unsaveable) {
+            return;
+        }
         var inv = player.getInventory();
         var ops = RegistryOps.create(JsonOps.INSTANCE, player.level().registryAccess());
         List<JsonElement> items = new ArrayList<>();
+        List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack stack = inv.getItem(i);
-            if (stack.isEmpty()) {
+            if (stack.isEmpty() || EnchantmentHelper.has(stack, EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) {
                 continue;
             }
-            ItemStack.CODEC.encodeStart(ops, stack).result().ifPresent(items::add);
+            var encoded = ItemStack.CODEC.encodeStart(ops, stack).result();
+            if (encoded.isEmpty()) {
+                Sanctuary.LOGGER.warn("[sanctuary] {} died with an item that cannot be stored in a grave; it drops: {}",
+                        player.getName().getString(), stack);
+                continue;
+            }
+            items.add(encoded.get());
+            slots.add(i);
         }
         if (items.isEmpty()) {
             return;
         }
-        inv.clearContent();
 
         Grave grave = new Grave();
-        grave.id = Long.toHexString(player.level().getGameTime()) + "g" + store().graves.size();
+        grave.id = java.util.UUID.randomUUID().toString(); // used in entity tags and commands: no spaces or colons
         grave.owner = player.getUUID().toString();
         grave.ownerName = player.getName().getString();
         grave.dim = player.level().dimension().identifier().toString();
@@ -266,8 +413,10 @@ public final class Graves {
         grave.items = items;   // FIX: actually store the captured items (was orphaned -> empty graves / item loss)
         enforceGraveCaps(player.level().getServer(), cfg, grave);
         store().graves.add(grave);
+        slots.forEach(inv::removeItemNoUpdate);
         save();
         spawnDisplays((ServerLevel) player.level(), grave);
+        saveTransfer(player, true);
         StatBoards.addScore(player, "sanct_graves", 1);
         com.k33bz.sanctuary.metrics.GraveEventLog.record("created", grave.id, grave.ownerName,
                 grave.dim, grave.x, grave.y, grave.z, grave.items.size(), grave.ownerName, false);
@@ -277,69 +426,212 @@ public final class Graves {
     }
 
     /**
-     * Bound the persisted grave store against death-spam abuse (2026-07 abuse audit). While the
-     * owner is at/over {@code graveMaxPerOwner} simultaneous fresh WILD graves — or the whole store
-     * is at {@code graveMaxTotal} — evict their oldest fresh wild grave. Only unclaimed, un-interred,
-     * non-keeper-held graves are counted and evictable, so memorialised / graveyard graves are never
-     * touched. Eviction removes the grave's displays, notifies the owner, and logs an "evicted"
-     * metric. The generous default cap means legitimate players never hit it; only scripted death
-     * spam or extreme hoarding triggers it. Without this, every death rewrites the entire grave
-     * store on the game thread (O(store size)) and the store grows without bound.
+     * Bound the grave store against death-spam abuse (2026-07 abuse audit) before {@code incoming} is
+     * added; {@link GraveRules#makeRoom} decides what goes. Unclaimed loot is never deleted: over the
+     * per-owner cap ({@code graveMaxPerOwner}) that player's oldest wild grave moves into a keeper's
+     * hold, and over the total ({@code graveMaxTotal}) looted memorials are dropped first. With no
+     * graveyard anywhere to hold it, the grave stays and the store goes over the cap.
      */
     private static void enforceGraveCaps(MinecraftServer server, SanctuaryConfig cfg, Grave incoming) {
         if (cfg == null) {
             return;
         }
-        if (cfg.graveMaxPerOwner > 0) {
-            while (countFreshWild(g -> java.util.Objects.equals(g.owner, incoming.owner)) >= cfg.graveMaxPerOwner) {
-                if (!evictOldestFreshWild(server, g -> java.util.Objects.equals(g.owner, incoming.owner))) {
-                    break;
-                }
-            }
+        List<GraveRules.Slot<Grave>> slots = new ArrayList<>();
+        for (Grave g : store().graves) {
+            slots.add(new GraveRules.Slot<>(g, g.owner, g.diedAtMs, g.looted, g.inGraveyard, g.heldByKeeper));
         }
-        if (cfg.graveMaxTotal > 0) {
-            while (store().graves.size() >= cfg.graveMaxTotal) {
-                if (!evictOldestFreshWild(server, g -> true)) {
-                    break;
-                }
+        GraveRules.Room<Grave> room = GraveRules.makeRoom(slots, incoming.owner, cfg.graveMaxPerOwner, cfg.graveMaxTotal);
+        for (Grave g : room.drop()) {
+            dropMemorial(server, g);
+            com.k33bz.sanctuary.metrics.GraveEventLog.record("evicted", g.id, g.ownerName,
+                    g.dim, g.x, g.y, g.z, g.items.size(), null, false);
+        }
+        for (Grave g : room.hold()) {
+            Yard yard = holdYard(g.dim, g.x, g.z, null);
+            if (yard == null) {
+                break;
             }
+            moveToHold(server, g, yard, String.format(Locale.ROOT,
+                    "Too many graves: the Gravekeeper at %d, %d now holds the remains you left at %d, %d.",
+                    yard.x, yard.z, (int) g.x, (int) g.z));
         }
     }
 
-    /** Count fresh (unclaimed, un-interred, not keeper-held) wild graves matching {@code match}. */
-    private static long countFreshWild(java.util.function.Predicate<Grave> match) {
-        long n = 0;
-        for (Grave g : store().graves) {
-            if (!g.looted && !g.inGraveyard && !g.heldByKeeper && match.test(g)) {
-                n++;
+    /** The yard whose keeper should hold a grave: the nearest in {@code dim}, else the nearest anywhere. */
+    private static Yard holdYard(String dim, double x, double z, Yard except) {
+        Yard best = null;
+        boolean bestHere = false;
+        double bestSq = 0;
+        for (Yard yard : store().yards) {
+            if (yard == except) {
+                continue;
+            }
+            boolean here = Objects.equals(yard.dim, dim);
+            double dx = yard.x - x, dz = yard.z - z;
+            double sq = dx * dx + dz * dz;
+            if (best == null || (here == bestHere ? sq < bestSq : here)) {
+                best = yard;
+                bestHere = here;
+                bestSq = sq;
             }
         }
-        return n;
+        return best;
     }
 
-    /** Evict (remove + de-render) the oldest fresh wild grave matching {@code match}; false if none. */
-    private static boolean evictOldestFreshWild(MinecraftServer server, java.util.function.Predicate<Grave> match) {
-        Grave victim = null;
-        for (Grave g : store().graves) {
-            if (!g.looted && !g.inGraveyard && !g.heldByKeeper && match.test(g)
-                    && (victim == null || g.diedAtMs < victim.diedAtMs)) {
-                victim = g;
-            }
-        }
-        if (victim == null) {
-            return false;
-        }
-        ServerLevel level = server == null ? null : levelOf(server, victim.dim);
+    /**
+     * Hand a grave to {@code yard}'s keeper: no stone, loot intact, claimable through his menu. It keeps
+     * its last position, so the sweep can clear a stone that stands in a chunk not loaded now.
+     * {@code message} tells the owner and logs the move; null leaves both to the caller.
+     */
+    private static void moveToHold(MinecraftServer server, Grave grave, Yard yard, String message) {
+        ServerLevel level = levelOf(server, grave.dim);
         if (level != null) {
-            killDisplays(level, victim);
+            killDisplays(level, grave);
+            if (entitiesReady(level, BlockPos.containing(grave.x, grave.y, grave.z))) {
+                grave.displaysFresh = false;
+            }
         }
-        store().graves.remove(victim);
-        if (server != null) {
-            notifyOwner(server, victim,
-                    "Your oldest unclaimed grave was reclaimed by nature to make room (grave limit reached).");
+        restoreGround(level, grave); // vacate the plot: restore its ground + clear the flower
+        grave.heldByKeeper = true;
+        grave.inGraveyard = false;
+        grave.graveyardAnchor = yard.anchorId; // remembers which keeper holds it
+        grave.epitaphTier = null;
+        if (message != null) {
+            com.k33bz.sanctuary.metrics.GraveEventLog.record("held", grave.id, grave.ownerName,
+                    grave.dim, grave.x, grave.y, grave.z, grave.items.size(), null, false);
+            notifyOwner(server, grave, message);
         }
-        com.k33bz.sanctuary.metrics.GraveEventLog.record("evicted", victim.id, victim.ownerName,
-                victim.dim, victim.x, victim.y, victim.z, victim.items.size(), victim.ownerName, false);
+    }
+
+    /**
+     * Join a player's estates in the same keeper's hold. Loot is never deleted, so without this someone
+     * dying over and over would fill the store and the keeper's dialog with one entry per death.
+     */
+    private static boolean mergeHeld() {
+        List<GraveRules.Held<Grave>> held = new ArrayList<>();
+        for (Grave g : store().graves) {
+            if (g.heldByKeeper && !g.looted && !g.displaysFresh && !g.overworldGhost && !g.unreadable
+                    && g.owner != null && g.graveyardAnchor != null) {
+                held.add(new GraveRules.Held<>(g, g.owner, g.graveyardAnchor, g.items.size()));
+            }
+        }
+        var merges = GraveRules.mergeHeld(held);
+        for (var m : merges) {
+            m.into().items.addAll(m.from().items);
+            m.into().diedAtMs = Math.max(m.into().diedAtMs, m.from().diedAtMs); // nothing turns public early
+            store().graves.remove(m.from());
+        }
+        return !merges.isEmpty();
+    }
+
+    /** Remove a looted stone for good. */
+    private static void dropMemorial(MinecraftServer server, Grave grave) {
+        ServerLevel level = levelOf(server, grave.dim);
+        if (level != null) {
+            killDisplays(level, grave);
+        }
+        restoreGround(level, grave);
+        store().graves.remove(grave);
+    }
+
+    // --- yards that lost their anchor ---
+
+    /** The anchor with this id ended. Its graveyard is on borrowed time, see {@link #retireOrphanedYards}. */
+    public static void orphanYard(String anchorId) {
+        for (Yard yard : store().yards) {
+            if (!yard.auto && yard.anchorId.equals(anchorId)) {
+                yard.orphanedAtMs = System.currentTimeMillis();
+                save();
+            }
+        }
+    }
+
+    /**
+     * A player raised {@code anchor}. If it covers a whole graveyard of theirs that lost its anchor,
+     * the yard belongs to it from now on, so moving or re-placing a crystal keeps the graveyard. One
+     * yard per anchor: of several, the one orphaned last.
+     */
+    public static void adoptYard(ServerLevel level, com.k33bz.sanctuary.anchor.AnchorState.PlacedAnchor anchor) {
+        if (anchor == null || anchor.id == null) {
+            return;
+        }
+        String dim = level.dimension().identifier().toString();
+        Yard found = null;
+        for (Yard yard : store().yards) {
+            if (yard.anchorId.equals(anchor.id)) {
+                return;
+            }
+            if (dim.equals(yard.dim) && (found == null || yard.orphanedAtMs > found.orphanedAtMs)
+                    && GraveRules.canAdopt(yard.orphanedAtMs, yard.owner, anchor.ownerId,
+                            new GraveyardBounds.Rect(yard.bMinX, yard.bMaxX, yard.bMinZ, yard.bMaxZ),
+                            anchor.x, anchor.z, anchor.radius)) {
+                found = yard;
+            }
+        }
+        if (found == null) {
+            return;
+        }
+        for (Grave g : store().graves) {
+            if (found.anchorId.equals(g.graveyardAnchor)) {
+                g.graveyardAnchor = anchor.id;
+            }
+        }
+        found.anchorId = anchor.id;
+        found.orphanedAtMs = 0;
+        save();
+    }
+
+    /**
+     * Give up graveyards that have been without an anchor for {@code graveyardOrphanHours}; otherwise one
+     * crystal, moved again and again, leaves a trail of permanent locked, mob-free ground. All loot goes
+     * to the nearest other yard's keeper; with no other yard this one stays. Waits until the whole pen is
+     * loaded, because stones, plots and the keeper can only be cleared there.
+     */
+    private static boolean retireOrphanedYards(MinecraftServer server, SanctuaryConfig cfg, long now) {
+        boolean any = false;
+        for (Yard yard : new ArrayList<>(store().yards)) {
+            if (!GraveRules.retireDue(now, yard.orphanedAtMs, cfg.graveyardOrphanHours, yard.byRitual)) {
+                continue;
+            }
+            Yard heir = holdYard(yard.dim, yard.x, yard.z, yard);
+            ServerLevel level = levelOf(server, yard.dim);
+            if (heir == null || level == null || !penReady(level, yard)) {
+                continue;
+            }
+            for (Grave g : new ArrayList<>(store().graves)) {
+                if (!(g.inGraveyard || g.heldByKeeper) || !yard.anchorId.equals(g.graveyardAnchor)) {
+                    continue;
+                }
+                if (g.looted) {
+                    dropMemorial(server, g);
+                } else {
+                    moveToHold(server, g, heir, String.format(Locale.ROOT,
+                            "The graveyard at %d, %d is no more; the Gravekeeper at %d, %d holds your remains now.",
+                            yard.x, yard.z, heir.x, heir.z));
+                }
+            }
+            int reach = Gravekeeper.reach(yard);
+            level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, new net.minecraft.world.phys.AABB(
+                            yard.x - reach, level.getMinY(), yard.z - reach,
+                            yard.x + 1 + reach, level.getMaxY(), yard.z + 1 + reach),
+                    m -> m.entityTags().contains(Gravekeeper.KEEPER_TAG)).forEach(m -> m.discard());
+            store().yards.remove(yard);
+            any = true;
+            Sanctuary.LOGGER.info("[sanctuary] Graveyard at {},{} retired: its sanctuary has been gone for {} hours",
+                    yard.x, yard.z, cfg.graveyardOrphanHours);
+        }
+        return any;
+    }
+
+    /** Is every chunk of the pen loaded, entities included? */
+    private static boolean penReady(ServerLevel level, Yard yard) {
+        for (int cx = yard.bMinX >> 4; cx <= yard.bMaxX >> 4; cx++) {
+            for (int cz = yard.bMinZ >> 4; cz <= yard.bMaxZ >> 4; cz++) {
+                if (!entitiesReady(level, new BlockPos(cx << 4, yard.y, cz << 4))) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
@@ -431,6 +723,7 @@ public final class Graves {
                 "summon minecraft:interaction %.2f %.2f %.2f {Tags:[\"%s\",\"%s\"],width:0.9f,height:1.4f}",
                 grave.x, grave.y, grave.z, GRAVE_TAG, tag));
         grave.displaysFresh = true;
+        grave.displaysInOwnDim = true;
     }
 
     public static void killDisplays(ServerLevel level, Grave grave) {
@@ -452,8 +745,8 @@ public final class Graves {
             return false;
         }
         BlockPos base = BlockPos.containing(grave.x, grave.y, grave.z);
-        if (!level.isLoaded(base)) {
-            return false;
+        if (!entitiesReady(level, base)) {
+            return false; // redrawing the label now would miss the old stone and add a second one
         }
         boolean changed = false;
         double ageDays = GraveLifecycle.elapsedDays(System.currentTimeMillis(), grave.diedAtMs);
@@ -461,11 +754,13 @@ public final class Graves {
         // Nature only reclaims consecrated ground. Wild graves keep their original surface.
         if (GraveFlora.appliesTo(grave.inGraveyard)) {
             // Ground/flora stage: 0 podzol, 1 grass, 2 grass+flower.
-            int stage = GraveFlora.hasFlower(ageDays, cfg.graveFloraGrassDays, cfg.graveFloraFlowerDays) ? 2
-                    : (ageDays >= cfg.graveFloraGrassDays ? 1 : 0);
+            BlockPos ground = base.below();
             int prev = grave.floraStage == null ? -1 : grave.floraStage;
-            if (prev != stage) {
-                BlockPos ground = base.below();
+            // (Once 2 it stays 2: going back would lock a block somebody has since put on the plot.)
+            int stage = GraveFlora.hasFlower(ageDays, cfg.graveFloraGrassDays, cfg.graveFloraFlowerDays)
+                    && (prev == 2 || surfaceFree(level, base)) ? 2
+                    : (ageDays >= cfg.graveFloraGrassDays ? 1 : 0);
+            if (prev != stage && !holdsSomething(level, ground)) {
                 // Record the original ground once, before the first replacement, so it can be
                 // restored on loot/remove/relocate/clear.
                 if (grave.originalGround == null) {
@@ -480,7 +775,7 @@ public final class Graves {
                     String flower = GraveFlora.flowerBlock(rng.nextDouble(), rng.nextDouble(), cfg.graveWitherRoseChance);
                     run(level, String.format(Locale.ROOT, "setblock %d %d %d %s replace",
                             base.getX(), base.getY(), base.getZ(), flower));
-                } else if (prev == 2) {
+                } else if (prev == 2 && GraveFlora.isBloom(blockIdAt(level, base))) {
                     // Regressed below flower tier (shouldn't happen forward, but keep the surface clean).
                     run(level, String.format(Locale.ROOT, "setblock %d %d %d minecraft:air replace",
                             base.getX(), base.getY(), base.getZ()));
@@ -509,6 +804,18 @@ public final class Graves {
                 .getKey(level.getBlockState(pos).getBlock()).toString();
     }
 
+    /** A chest, a sign, a sanctuary crystal: a block the graveyard must never replace. */
+    private static boolean holdsSomething(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).hasBlockEntity()
+                || com.k33bz.sanctuary.anchor.AnchorState.get().isAnchor(level, pos);
+    }
+
+    /** May a headstone or its flower stand here? Air, tall grass and the like, or one of our own flowers. */
+    private static boolean surfaceFree(ServerLevel level, BlockPos pos) {
+        return !holdsSomething(level, pos)
+                && (level.getBlockState(pos).canBeReplaced() || GraveFlora.isBloom(blockIdAt(level, pos)));
+    }
+
     /**
      * Restore a grave plot's ground + clear its flower (graveyard graves only) when the grave leaves
      * that plot — looted, removed, relocated, or cleared. Puts back {@code originalGround} if it was
@@ -521,14 +828,14 @@ public final class Graves {
         }
         BlockPos base = BlockPos.containing(grave.x, grave.y, grave.z);
         if (level != null && level.isLoaded(base)) {
-            // Clear a flower we bloomed on the surface.
-            if (grave.floraStage >= 2) {
+            // Clear a flower we bloomed on the surface (it may have been picked and built over since).
+            if (grave.floraStage >= 2 && GraveFlora.isBloom(blockIdAt(level, base))) {
                 run(level, String.format(Locale.ROOT, "setblock %d %d %d minecraft:air replace",
                         base.getX(), base.getY(), base.getZ()));
             }
             // Put the original ground back, if we recorded it.
-            if (grave.originalGround != null && !grave.originalGround.isBlank()) {
-                BlockPos ground = base.below();
+            BlockPos ground = base.below();
+            if (grave.originalGround != null && !grave.originalGround.isBlank() && !holdsSomething(level, ground)) {
                 run(level, String.format(Locale.ROOT, "setblock %d %d %d %s replace",
                         ground.getX(), ground.getY(), ground.getZ(), grave.originalGround));
             }
@@ -723,11 +1030,17 @@ public final class Graves {
 
     /** Real-time sweep: drift due graves into their nearest graveyard when chunks allow. */
     public static void sweep(MinecraftServer server, SanctuaryConfig cfg) {
-        if (!cfg.gravesEnabled || store().graves.isEmpty()) {
+        if (!cfg.gravesEnabled) {
             return;
         }
         long now = System.currentTimeMillis();
-        boolean dirty = false;
+        boolean dirty = retireOrphanedYards(server, cfg, now);
+        if (dirty) {
+            save();
+        }
+        if (store().graves.isEmpty()) {
+            return;
+        }
         // Memorial decay: looted stones crumble after graveMemorialDecayDays; loot never decays.
         if (cfg.graveMemorialDecayDays > 0) {
             var it = store().graves.iterator();
@@ -749,19 +1062,49 @@ public final class Graves {
                 }
             }
         }
-        for (Grave grave : store().graves) {
-            if (GraveLifecycle.isDriftDue(now, grave.diedAtMs, grave.looted, grave.inGraveyard,
-                    grave.heldByKeeper, cfg.graveDriftHours)) {
-                if (moveToYard(server, grave, null)) {
+        // A copy: drifting into a full yard evicts a looted stone from the live list, and changing the
+        // list under a for-each throws on the next step (it stopped the whole server).
+        dirty |= mergeHeld();
+        int size = store().graves.size();
+        java.util.Set<Grave> live = null;
+        for (Grave grave : new ArrayList<>(store().graves)) {
+            if (store().graves.size() != size) {
+                size = store().graves.size();
+                live = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                live.addAll(store().graves);
+            }
+            if (live != null && !live.contains(grave)) {
+                continue; // evicted earlier in this very pass
+            }
+            if (grave.overworldGhost) {
+                ServerLevel over = server.overworld();
+                if (entitiesReady(over, BlockPos.containing(grave.x, grave.y, grave.z))) {
+                    killDisplays(over, grave);
+                    grave.overworldGhost = false;
+                    grave.displaysFresh = false; // the tag is shared: raise the real one again
                     dirty = true;
-                    notifyOwner(server, grave, "Your remains were carried to the sanctuary graveyard.");
-                    com.k33bz.sanctuary.metrics.GraveEventLog.record("drifted", grave.id,
-                            grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
-                            grave.items.size(), null, false);
                 }
+            }
+            if (grave.heldByKeeper && grave.displaysFresh) {
+                // Its chunk was not loaded when the keeper took it, so the old stone still stands there.
+                ServerLevel level = levelOf(server, grave.dim);
+                if (level != null && entitiesReady(level, BlockPos.containing(grave.x, grave.y, grave.z))) {
+                    killDisplays(level, grave);
+                    grave.displaysFresh = false;
+                    dirty = true;
+                }
+            }
+            // (A grave that is due but has nowhere to drift to still needs its headstone below.)
+            if (GraveLifecycle.isDriftDue(now, grave.diedAtMs, grave.looted, grave.inGraveyard,
+                    grave.heldByKeeper, cfg.graveDriftHours) && moveToYard(server, grave, null)) {
+                dirty = true;
+                notifyOwner(server, grave, "Your remains were carried to the sanctuary graveyard.");
+                com.k33bz.sanctuary.metrics.GraveEventLog.record("drifted", grave.id,
+                        grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
+                        grave.items.size(), null, false);
             } else if (!grave.looted && !grave.heldByKeeper && !grave.displaysFresh) {
                 ServerLevel level = levelOf(server, grave.dim);
-                if (level != null && level.isLoaded(BlockPos.containing(grave.x, grave.y, grave.z))) {
+                if (level != null && entitiesReady(level, BlockPos.containing(grave.x, grave.y, grave.z))) {
                     spawnDisplays(level, grave);
                     dirty = true;
                 }
@@ -829,10 +1172,13 @@ public final class Graves {
         int moved = 0;
         for (Grave g : resting) {
             BlockPos plot = nextPlot(level, yard);
-            if (plot == null) {
-                // Out of room — restore the flag so the grave isn't lost (shouldn't happen: the
-                // resize is validated to contain them all).
-                g.inGraveyard = true;
+            if (plot == null || !level.isLoaded(plot)) {
+                // No usable plot left: overflow the way a full yard does (see evictForSpace).
+                if (g.looted) {
+                    dropMemorial(server, g);
+                } else {
+                    moveToHold(server, g, yard, OVERFLOWED);
+                }
                 continue;
             }
             g.x = plot.getX() + 0.5;
@@ -850,35 +1196,41 @@ public final class Graves {
 
     /** Move a grave into a graveyard's next free plot. Chunk-lazy: false if not possible yet. */
     public static boolean moveToYard(MinecraftServer server, Grave grave, Yard preferred) {
-        Yard yard = preferred != null ? preferred : nearestYard(grave);
+        // (A courier can arrive after its yard is gone.)
+        Yard yard = preferred != null && store().yards.contains(preferred) ? preferred : nearestYard(grave);
         if (yard == null) {
             return false;
         }
         ServerLevel oldLevel = levelOf(server, grave.dim);
         ServerLevel yardLevel = levelOf(server, yard.dim);
-        if (oldLevel == null || yardLevel == null
-                || !oldLevel.isLoaded(BlockPos.containing(grave.x, grave.y, grave.z))) {
-            return false;
+        // A held grave has no stone or plot to clear away, so its last position need not be loaded.
+        if (yardLevel == null || (!grave.heldByKeeper && (oldLevel == null
+                || !entitiesReady(oldLevel, BlockPos.containing(grave.x, grave.y, grave.z))))) {
+            return false; // (its old stone would be left standing)
         }
         // A HOLD-ONLY (auto/default) yard lays no physical plots: drift takes the grave straight
         // into the keeper's hold instead, reclaimable via the keeper dialog.
         if (yard.auto) {
-            killDisplays(oldLevel, grave);
-            grave.heldByKeeper = true;
-            grave.inGraveyard = false;
-            grave.graveyardAnchor = yard.anchorId;
-            grave.floraStage = null;
-            grave.epitaphTier = null;
+            moveToHold(server, grave, yard, null);
             return true;
         }
         BlockPos plot = nextPlot(yardLevel, yard);
         if (plot == null && evictForSpace(server, yard)) {
             plot = nextPlot(yardLevel, yard);
         }
-        if (plot == null || !yardLevel.isLoaded(plot)) {
+        if (plot == null) {
+            moveToHold(server, grave, yard, null); // every column is built on: the keeper takes it in
+            return true;
+        }
+        if (!yardLevel.isLoaded(plot)) {
             return false;
         }
-        killDisplays(oldLevel, grave);
+        if (oldLevel != null) {
+            killDisplays(oldLevel, grave);
+        }
+        restoreGround(oldLevel, grave); // still at the old plot, if it had one
+        grave.epitaphTier = null;
+        grave.heldByKeeper = false;
         grave.dim = yard.dim;
         grave.x = plot.getX() + 0.5;
         grave.y = plot.getY();
@@ -893,7 +1245,9 @@ public final class Graves {
      * Cemetery plots are 1x3: a headstone with two open blocks in front, stones shoulder to
      * shoulder along each row (the block-display slabs are 0.7 wide, so neighbors never touch),
      * rows 3 apart so every stone fronts a walkable lane. Fills row by row outward from the
-     * yard center. Returns null when every plot inside the radius is taken.
+     * yard center. Skips columns the player built on (a chest, the crystal, anything standing there)
+     * and ground far from the yard's height, like a roof. Returns null when no plot is left; a plot in
+     * a chunk that is not loaded cannot be judged yet and is returned as is, for the caller to wait on.
      */
     private static BlockPos nextPlot(ServerLevel level, Yard yard) {
         // Pre-filter the graves that could occupy a plot in THIS yard's dimension, once, instead of
@@ -922,13 +1276,20 @@ public final class Graves {
                     if (!taken) {
                         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING,
                                 (int) Math.floor(px), (int) Math.floor(pz));
-                        return BlockPos.containing(px, y, pz);
+                        BlockPos plot = BlockPos.containing(px, y, pz);
+                        if (!level.hasChunk(plot.getX() >> 4, plot.getZ() >> 4)
+                                || (GraveRules.plotInBand(y, yard.y) && surfaceFree(level, plot)
+                                        && !holdsSomething(level, plot.below()))) {
+                            return plot;
+                        }
                     }
                 }
             }
         }
         return null;
     }
+
+    private static final String OVERFLOWED = "The graveyard overflowed; the Gravekeeper holds your remains now.";
 
     /**
      * A full yard makes room: the oldest LOOTED stone is cleared first (a memorial, nothing
@@ -953,20 +1314,10 @@ public final class Graves {
         if (victim == null) {
             return false;
         }
-        ServerLevel level = levelOf(server, victim.dim);
-        if (level != null) {
-            killDisplays(level, victim);
-            restoreGround(level, victim); // vacate the plot: restore its ground + clear the flower
-        }
         if (victim.looted) {
-            store().graves.remove(victim);
+            dropMemorial(server, victim);
         } else {
-            victim.heldByKeeper = true;
-            victim.inGraveyard = false;
-            victim.graveyardAnchor = yard.anchorId; // remembers which keeper holds it
-            com.k33bz.sanctuary.metrics.GraveEventLog.record("held", victim.id, victim.ownerName,
-                    victim.dim, victim.x, victim.y, victim.z, victim.items.size(), null, false);
-            notifyOwner(server, victim, "The graveyard overflowed; the Gravekeeper holds your remains now.");
+            moveToHold(server, victim, yard, OVERFLOWED);
         }
         // Persist the eviction here rather than trusting the caller — this store mutation must
         // survive a restart on its own. (Hardening from CoE #2: never leave a store change
@@ -989,7 +1340,7 @@ public final class Graves {
      */
     public static Grave graveAt(String dim, BlockPos pos) {
         for (Grave g : store().graves) {
-            if (g.heldByKeeper || g.dim == null || !g.dim.equals(dim)) {
+            if (g.heldByKeeper || !holdsGround(g) || g.dim == null || !g.dim.equals(dim)) {
                 continue;
             }
             int gx = (int) Math.floor(g.x);
@@ -1013,12 +1364,21 @@ public final class Graves {
                 && cfg.graveProtectDimensions.contains(dim);
     }
 
+    /**
+     * Does this grave lock its ground? In the wild only while there is loot to take: a looted stone
+     * kept two blocks unbreakable for everyone for 14 days, so dying and claiming again and again
+     * could wall off someone's base.
+     */
+    private static boolean holdsGround(Grave g) {
+        return g.inGraveyard || !(g.looted || g.unreadable);
+    }
+
     public static boolean isProtectedGraveBlock(String dim, BlockPos pos) {
         if (!protectsIn(dim)) {
             return false;
         }
         for (Grave g : store().graves) {
-            if (g.heldByKeeper || g.dim == null || !g.dim.equals(dim)) {
+            if (g.heldByKeeper || !holdsGround(g) || g.dim == null || !g.dim.equals(dim)) {
                 continue;
             }
             int gx = (int) Math.floor(g.x);
@@ -1058,13 +1418,20 @@ public final class Graves {
      * hold no world blocks and are skipped.
      */
     public static boolean isProtectedYardRegion(String dim, BlockPos pos) {
+        // Flora carve-out: a harvestable flower on a registered grave stays breakable even inside the
+        // protected region (the intended harvest). isProtectedGraveBlock already returns FALSE for a
+        // stage-2 flower position, so "grave column here AND not plot-protected" == harvestable flora.
+        return inYardRegion(dim, pos) && !isHarvestableFloraHere(dim, pos);
+    }
+
+    /** The yard region without the flower exception: nothing may be PLACED where a grave's flower stood. */
+    public static boolean inYardRegion(String dim, BlockPos pos) {
         SanctuaryConfig cfg = Sanctuary.CONFIG;
         if (cfg == null || !cfg.graveyardYardProtect || !protectsIn(dim)) {
             return false;
         }
         int depth = Math.max(0, cfg.graveyardProtectDepth);
         int height = Math.max(0, cfg.graveyardProtectHeight);
-        boolean inAnyYard = false;
         for (Yard y : store().yards) {
             if (y.dim == null || !y.dim.equals(dim)) {
                 continue;
@@ -1072,20 +1439,10 @@ public final class Graves {
             boolean hasBounds = GraveyardSmite.hasBounds(y.bMinX, y.bMaxX);
             if (GraveyardProtect.inProtectedRegion(pos.getX(), pos.getY(), pos.getZ(),
                     hasBounds, y.bMinX, y.bMaxX, y.bMinZ, y.bMaxZ, y.y, depth, height)) {
-                inAnyYard = true;
-                break;
+                return true;
             }
         }
-        if (!inAnyYard) {
-            return false;
-        }
-        // Flora carve-out: a harvestable flower on a registered grave stays breakable even inside the
-        // protected region (the intended harvest). isProtectedGraveBlock already returns FALSE for a
-        // stage-2 flower position, so "grave column here AND not plot-protected" == harvestable flora.
-        if (isHarvestableFloraHere(dim, pos)) {
-            return false;
-        }
-        return true;
+        return false;
     }
 
     /**
@@ -1191,8 +1548,8 @@ public final class Graves {
         if (cfg == null || !cfg.gravesEnabled || store().yards.isEmpty()) {
             return;
         }
-        int reach = Gravekeeper.KEEPER_REACH;
         for (Yard yard : store().yards) {
+            int reach = Gravekeeper.reach(yard);
             ServerLevel level = levelOf(server, yard.dim);
             BlockPos center = new BlockPos(yard.x, yard.y, yard.z);
             if (level != null && loadCold && !level.isLoaded(center)) {
@@ -1257,8 +1614,8 @@ public final class Graves {
         if (yards.isEmpty()) {
             lines.add("No consecrated yards.");
         }
-        int reach = Gravekeeper.KEEPER_REACH;
         for (Yard y : yards) {
+            int reach = Gravekeeper.reach(y);
             boolean hasBounds = GraveyardSmite.hasBounds(y.bMinX, y.bMaxX);
             String bounds = hasBounds
                     ? String.format(Locale.ROOT, "bounds [%d..%d]x[%d..%d]", y.bMinX, y.bMaxX, y.bMinZ, y.bMaxZ)
@@ -1317,24 +1674,34 @@ public final class Graves {
      * name contains it (case-insensitive); blank lists every grave. Each line carries the id, owner,
      * dimension, position, and where it rests (wild / yard / keeper-held / looted). Text results, so
      * the button can never resolve to an "unrecognized command".
+     *
+     * <p>A grave {@link GraveSearch#showsPlace} hides from {@code viewerId} is listed by owner and age
+     * only. The viewer's own graves come first, so the command's line cap never cuts them off.
      */
-    public static List<String> searchGraves(String needle) {
+    public static List<String> searchGraves(String needle, String viewerId, boolean op) {
         String n = needle == null ? "" : needle.trim().toLowerCase(Locale.ROOT);
         boolean filtering = !n.isEmpty();
         List<String> lines = new ArrayList<>();
+        int own = 0;
         for (Grave g : store().graves) {
             if (filtering && (g.ownerName == null
                     || !g.ownerName.toLowerCase(Locale.ROOT).contains(n))) {
+                continue;
+            }
+            if (!GraveSearch.showsPlace(g.owner, viewerId, op, isPublic(g))) {
+                lines.add((g.ownerName == null ? "?" : g.ownerName) + " — "
+                        + GraveSearch.age(GraveLifecycle.elapsedHours(System.currentTimeMillis(), g.diedAtMs)));
                 continue;
             }
             String where = g.looted ? "looted"
                     : g.heldByKeeper ? "keeper-held"
                     : g.inGraveyard ? "yard:" + g.graveyardAnchor
                     : "wild";
-            lines.add(String.format(Locale.ROOT, "%s — %s — %s (%d,%d,%d) [%s] items=%d",
+            String line = String.format(Locale.ROOT, "%s — %s — %s (%d,%d,%d) [%s] items=%d",
                     g.id, g.ownerName == null ? "?" : g.ownerName, g.dim,
                     (int) Math.floor(g.x), (int) Math.floor(g.y), (int) Math.floor(g.z),
-                    where, g.items.size()));
+                    where, g.items.size());
+            lines.add(viewerId != null && viewerId.equals(g.owner) ? own++ : lines.size(), line);
         }
         return lines;
     }
@@ -1356,15 +1723,34 @@ public final class Graves {
         return best;
     }
 
+    /**
+     * The NEAREST yard whose grounds are within {@code range} of the player. Measured to the fence,
+     * not the centre, so a keeper at the far end of a large yard still answers; and nearest rather
+     * than first-in-list, so with two yards close together the keeper you click is the one who acts.
+     */
     public static Yard yardNear(ServerPlayer player, double range) {
         String dim = player.level().dimension().identifier().toString();
+        Yard best = null;
+        double bestSq = range * range;
+        double bestCenterSq = Double.MAX_VALUE;
         for (Yard yard : store().yards) {
-            if (Objects.equals(yard.dim, dim)
-                    && player.distanceToSqr(yard.x + 0.5, yard.y + 0.5, yard.z + 0.5) < range * range) {
-                return yard;
+            if (!Objects.equals(yard.dim, dim)) {
+                continue;
+            }
+            double dy = player.getY() - (yard.y + 0.5);
+            double flat = GraveyardSmite.hasBounds(yard.bMinX, yard.bMaxX)
+                    ? KeeperReach.distSqToFootprint(player.getX(), player.getZ(),
+                            yard.bMinX, yard.bMaxX, yard.bMinZ, yard.bMaxZ)
+                    : KeeperReach.distSqToFootprint(player.getX(), player.getZ(), yard.x, yard.x, yard.z, yard.z);
+            double sq = flat + dy * dy;
+            double centerSq = player.distanceToSqr(yard.x + 0.5, yard.y + 0.5, yard.z + 0.5);
+            if (sq < bestSq || (sq == bestSq && best != null && centerSq < bestCenterSq)) {
+                best = yard;
+                bestSq = sq;
+                bestCenterSq = centerSq;
             }
         }
-        return null;
+        return best;
     }
 
     // --- claiming ---
@@ -1377,6 +1763,16 @@ public final class Graves {
             return;
         }
         CLAIM_COOLDOWN.put(player.getUUID() + grave.id, now);
+        ServerLevel level = (ServerLevel) player.level();
+        if (!isIn(grave, level)) {
+            return; // a grave is only ever opened where it lies
+        }
+        if (grave.heldByKeeper) {
+            killDisplays(level, grave); // a stone the keeper could not take along
+            player.sendSystemMessage(Component.literal("The Gravekeeper holds these remains now.")
+                    .withStyle(ChatFormatting.GRAY));
+            return;
+        }
         if (grave.looted) {
             player.sendSystemMessage(Component.literal("Only memories remain here.")
                     .withStyle(ChatFormatting.DARK_GRAY));
@@ -1386,6 +1782,10 @@ public final class Graves {
         if (!owner && !isPublic(grave)) {
             player.sendSystemMessage(Component.literal("This grave does not know you. Yet.")
                     .withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        if (onlyUnreadable(level, grave)) {
+            player.sendSystemMessage(unreadableNote());
             return;
         }
         // the gravekeeper's fee: owners claiming from a graveyard pay a small toll
@@ -1403,12 +1803,14 @@ public final class Graves {
                 StatBoards.addScore(player, "sanct_toll", fee);
             }
         }
-        ServerLevel level = (ServerLevel) player.level();
         int restored = restoreItems(player, grave);
-        restoreGround(level, grave); // put the plot ground back + clear its flower when looted
-        grave.looted = true;
+        grave.looted = grave.items.isEmpty();
+        if (grave.looted) {
+            restoreGround(level, grave); // put the plot ground back + clear its flower when looted
+        }
         spawnDisplays(level, grave); // headstone cracks
         save();
+        saveTransfer(player, false);
         if (!owner) {
             StatBoards.addScore(player, "sanct_robbed", 1);
         } else {
@@ -1425,24 +1827,56 @@ public final class Graves {
         }
     }
 
+    private static Component unreadableNote() {
+        return Component.literal("What is left here comes from another version of the game and cannot be"
+                + " taken now. It is kept; tell an admin.").withStyle(ChatFormatting.GRAY);
+    }
+
+    /** The stacks in a grave. Entries this server cannot parse (a renamed item, a removed mod) go to {@code unreadable}. */
+    static List<ItemStack> readItems(ServerLevel level, Grave grave, List<JsonElement> unreadable) {
+        var ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
+        return GraveRules.readAll(grave.items, el -> ItemStack.CODEC.parse(ops, el).result(), unreadable);
+    }
+
+    /** Everything readable was taken: keep the rest in the grave, and log it once. */
+    static void keepUnreadable(Grave grave, List<JsonElement> unreadable) {
+        if (!unreadable.isEmpty() && !grave.unreadable) {
+            Sanctuary.LOGGER.warn("[sanctuary] grave {} of {}: {} item(s) cannot be read by this server and stay in it: {}",
+                    grave.id, grave.ownerName, unreadable.size(), unreadable);
+        }
+        grave.items = new ArrayList<>(unreadable);
+        grave.unreadable = !unreadable.isEmpty();
+    }
+
+    /** Is there loot in this grave, but none this server can hand out? Then a claim must cost and count nothing. */
+    static boolean onlyUnreadable(ServerLevel level, Grave grave) {
+        List<JsonElement> unreadable = new ArrayList<>();
+        if (!readItems(level, grave, unreadable).isEmpty() || unreadable.isEmpty()) {
+            return false;
+        }
+        if (!grave.unreadable) {
+            keepUnreadable(grave, unreadable);
+            save();
+        }
+        return true;
+    }
+
     /** Pour a grave's items into a player (overflow drops at their feet). Returns stack count. */
     public static int restoreItems(ServerPlayer player, Grave grave) {
         ServerLevel level = (ServerLevel) player.level();
-        var ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
+        List<JsonElement> unreadable = new ArrayList<>();
         int restored = 0;
-        for (JsonElement el : grave.items) {
-            var parsed = ItemStack.CODEC.parse(ops, el).result();
-            if (parsed.isEmpty()) {
-                continue;
-            }
-            ItemStack stack = parsed.get();
+        for (ItemStack stack : readItems(level, grave, unreadable)) {
             if (!player.getInventory().add(stack)) {
                 level.addFreshEntity(new ItemEntity(level,
                         player.getX(), player.getY() + 0.4, player.getZ(), stack));
             }
             restored++;
         }
-        grave.items.clear();
+        keepUnreadable(grave, unreadable);
+        if (!unreadable.isEmpty()) {
+            player.sendSystemMessage(unreadableNote());
+        }
         return restored;
     }
 
@@ -1458,6 +1892,11 @@ public final class Graves {
         if (!owner && !isPublic(grave)) {
             return 0;
         }
+        ServerLevel level = (ServerLevel) player.level();
+        if (onlyUnreadable(level, grave)) {
+            player.sendSystemMessage(unreadableNote());
+            return 0;
+        }
         if (owner && cfg.graveClaimFeeFraction > 0) {
             int fee = SurvivalLogic.respawnCostLevels(player.experienceLevel, cfg.graveClaimFeeFraction, 0, 0);
             if (player.experienceLevel < fee) {
@@ -1471,8 +1910,12 @@ public final class Graves {
             }
         }
         int restored = restoreItems(player, grave);
-        store().graves.remove(grave);
+        if (grave.items.isEmpty()) {
+            killDisplays(level, grave); // a stone left behind by the move into the hold
+            store().graves.remove(grave);
+        }
         save();
+        saveTransfer(player, false);
         if (!owner) {
             StatBoards.addScore(player, "sanct_robbed", 1);
         } else {
@@ -1578,7 +2021,9 @@ public final class Graves {
 
     public static void run(ServerLevel level, String command) {
         var server = level.getServer();
+        // withLevel: the server's own command source always stands in the overworld, so without it a
+        // Nether, End or gathering-world grave raised its headstone in the overworld.
         server.getCommands().performPrefixedCommand(
-                server.createCommandSourceStack().withSuppressedOutput(), command);
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 }

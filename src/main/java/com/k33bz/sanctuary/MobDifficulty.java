@@ -8,6 +8,9 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -16,6 +19,10 @@ import net.minecraft.world.entity.ai.goal.BreakDoorGoal;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.projectile.EvokerFangs;
+import net.minecraft.world.entity.projectile.Projectile;
+import com.k33bz.sanctuary.event.NightEvent;
+import com.k33bz.sanctuary.event.NightEvents;
 import com.k33bz.sanctuary.siege.RabidAttackGoal;
 
 import java.util.List;
@@ -34,9 +41,18 @@ public final class MobDifficulty {
     private static final Identifier DAMAGE_ID = Identifier.fromNamespaceAndPath(Sanctuary.MOD_ID, "wild_damage");
     private static final Identifier SPEED_ID = Identifier.fromNamespaceAndPath(Sanctuary.MOD_ID, "wild_speed");
     private static final Identifier FOLLOW_ID = Identifier.fromNamespaceAndPath(Sanctuary.MOD_ID, "wild_follow");
+    /**
+     * Zero-value marker: this entity object's xpReward is already scaled. Transient on purpose, so it
+     * is lost together with xpReward (which vanilla never saves) and survives when the same object is
+     * merely tracked again, which also fires the load event.
+     */
+    private static final Identifier XP_SCALED_ID = Identifier.fromNamespaceAndPath(Sanctuary.MOD_ID, "wild_xp_scaled");
 
     /** Persistent entity tag marking a door-breaker (goals are transient, this survives reloads). */
     private static final String DOOR_BREAKER_TAG = "sanctuary_door_breaker";
+
+    /** Persistent entity tag: this animal had its one rabid roll and stayed calm. */
+    private static final String RABID_ROLLED_TAG = "sanctuary_rabid_rolled";
 
     private static final String[] TITLES = {"", "Feral", "Savage", "Ferocious", "Nightmare"};
     /** The highest scaling tier ("Nightmare"). Wild Essence's non-Warden drop keys off this. */
@@ -55,10 +71,17 @@ public final class MobDifficulty {
         if (hp == null) {
             return;
         }
+        // A hunter whose chunk was unloaded at dawn missed the Hunt's cleanup (EventDrivers.onEnd).
+        if (mob.entityTags().contains(NightEvents.HUNTER_TAG)
+                && NightEvents.active(cfg) != NightEvent.THE_HUNT) {
+            mob.removeTag(NightEvents.HUNTER_TAG);
+            clearHuntDoorBreaker(mob);
+        }
         if (hp.getModifier(HEALTH_ID) != null) {
-            // Already baked (permanent modifiers survived the reload) — but goals are transient,
-            // so a marked door-breaker needs its goal re-attached on every load.
+            // Already baked (permanent modifiers survived the reload) — but goals and the XP reward
+            // are transient, so both are restored on every load.
             attachDoorBreakGoalIfMarked(mob);
+            scaleXp(mob, hp, bakedXpMultiplier(mob, ms));
             return;
         }
         double beyond = Sanctuary.blocksBeyondNearestAnchor(cfg, mob.getX(), mob.getZ());
@@ -70,7 +93,7 @@ public final class MobDifficulty {
         beyond = SurvivalLogic.fuzzedBeyond(beyond, mob.getRandom().nextGaussian(), ms.edgeFuzz);
         // Blood Moon: amplify the distance term so this wild mob's health/damage/speed/xp/tier all scale up
         // together (existing caps still clamp). Baked as permanent modifiers -> it stays dangerous after dawn.
-        beyond *= com.k33bz.sanctuary.event.NightEvents.spawnPowerFactorAt(mob.level(), mob.getX(), mob.getY(), mob.getZ());
+        beyond *= NightEvents.spawnPowerFactorAt(mob.level(), mob.getX(), mob.getY(), mob.getZ());
 
         double healthMult = SurvivalLogic.mobPowerMultiplier(beyond, ms.healthPerBlock, ms.healthMaxMultiplier);
         double damageMult = SurvivalLogic.mobPowerMultiplier(beyond, ms.damagePerBlock, ms.damageMaxMultiplier,
@@ -98,16 +121,55 @@ public final class MobDifficulty {
         // Deeper mobs drop proportionally more XP — the payoff for braving the death zone.
         double xpMult = SurvivalLogic.mobPowerMultiplier(beyond, ms.xpPerBlock, ms.xpMaxMultiplier,
                 ms.damageCurveExponent);
-        mob.xpReward = (int) Math.round(mob.xpReward * xpMult);
+        scaleXp(mob, hp, xpMult);
 
         int tier = SurvivalLogic.mobTier(damageMult - 1.0);
-        if (tier > 0) {
-            MutableComponent name = Component.literal(TITLES[tier] + " ").append(mob.getName().copy())
-                    .withStyle(COLORS[tier]);
-            mob.setCustomName(name);
+        // A split slime or a drowned zombie arrives with its parent's name: replace our own title
+        // instead of stacking a second one, and leave a name somebody gave the mob alone.
+        if (!mob.hasCustomName() || hasTierName(mob)) {
+            mob.setCustomName(tier == 0 ? null : Component.literal(TITLES[tier] + " ")
+                    .append(mob.getType().getDescription()).withStyle(COLORS[tier]));
             // Not always-visible: the name shows when a player looks at the mob, keeping the world uncluttered.
             mob.setCustomNameVisible(false);
         }
+    }
+
+    /** True if the mob's name is one of our titles: those are coloured, name tag text never is. */
+    private static boolean hasTierName(Mob mob) {
+        Component name = mob.getCustomName();
+        if (name == null || name.getStyle().getColor() == null) {
+            return false;
+        }
+        for (int t = 1; t < TITLES.length; t++) {
+            if (name.getString().startsWith(TITLES[t] + " ")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Scale the XP reward, once per entity object (see {@link #XP_SCALED_ID}). */
+    private static void scaleXp(Mob mob, AttributeInstance hp, double xpMult) {
+        if (hp.hasModifier(XP_SCALED_ID)) {
+            return;
+        }
+        mob.xpReward = (int) Math.round(mob.xpReward * xpMult);
+        hp.addTransientModifier(new AttributeModifier(XP_SCALED_ID, 0.0, AttributeModifier.Operation.ADD_VALUE));
+    }
+
+    /** The XP multiplier a mob got at spawn, recovered from its baked buffs. 1.0 for unbuffed mobs. */
+    private static double bakedXpMultiplier(Mob mob, SanctuaryConfig.MobScaling ms) {
+        AttributeInstance dmg = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+        AttributeModifier dmod = dmg == null ? null : dmg.getModifier(DAMAGE_ID);
+        AttributeInstance hp = mob.getAttribute(Attributes.MAX_HEALTH);
+        AttributeModifier hmod = hp == null ? null : hp.getModifier(HEALTH_ID);
+        double beyond = 0.0;
+        if (dmod != null) {
+            beyond = SurvivalLogic.beyondFromDamageBonus(dmod.amount(), ms.damagePerBlock, ms.damageCurveExponent);
+        } else if (hmod != null && ms.healthPerBlock > 0) {
+            beyond = hmod.amount() / ms.healthPerBlock; // no attack attribute (ghasts)
+        }
+        return SurvivalLogic.mobPowerMultiplier(beyond, ms.xpPerBlock, ms.xpMaxMultiplier, ms.damageCurveExponent);
     }
 
     // --- threat-zone boundary messages ---
@@ -228,7 +290,8 @@ public final class MobDifficulty {
     /**
      * Rabid wildlife — in Savage+ zones, animals roll a chance to turn on players. Buffed like
      * monsters (health/speed/follow), tier-named, and given hunt goals. Tamed animals and babies
-     * are exempt. Idempotent per load; goals are transient and re-attached like door-breakers'.
+     * are exempt. One roll per animal, not per chunk load; goals are transient and re-attached like
+     * door-breakers'.
      */
     public static void onAnimalLoad(net.minecraft.world.entity.animal.Animal animal, SanctuaryConfig cfg) {
         SanctuaryConfig.MobScaling ms = cfg.mobScaling;
@@ -260,6 +323,9 @@ public final class MobDifficulty {
             turnRabid(animal, ms, hp, beyond, destiny);
             return;
         }
+        if (animal.entityTags().contains(RABID_ROLLED_TAG)) {
+            return;
+        }
         double beyond = Sanctuary.blocksBeyondNearestAnchor(cfg, animal.getX(), animal.getZ());
         if (beyond <= 0.0) {
             return;
@@ -268,8 +334,12 @@ public final class MobDifficulty {
         double damageMult = SurvivalLogic.mobPowerMultiplier(beyond, ms.damagePerBlock, ms.damageMaxMultiplier,
                 ms.damageCurveExponent);
         int tier = SurvivalLogic.mobTier(damageMult - 1.0);
-        if (tier < 2 || animal.getRandom().nextDouble() >= ms.rabidChance) {
-            return; // calm below Savage, and only a fraction of Savage+ wildlife turns
+        if (tier < 2) {
+            return; // calm below Savage
+        }
+        if (animal.getRandom().nextDouble() >= ms.rabidChance) {
+            animal.addTag(RABID_ROLLED_TAG); // only a fraction of Savage+ wildlife turns
+            return;
         }
         turnRabid(animal, ms, hp, beyond, tier);
     }
@@ -292,8 +362,11 @@ public final class MobDifficulty {
         // Animals all read "Feral <name>" — the tier speaks through the color alone, so a market
         // buyer sizing up a hen learns nothing a colorblind glance wouldn't (monsters keep their
         // tier titles; you're meant to KNOW a Nightmare Zombie is coming).
-        animal.setCustomName(Component.literal("Feral ").append(animal.getName().copy())
-                .withStyle(COLORS[tier]));
+        // A named bird keeps "Feral <its name>" through a sanctuary revert, so it may have it already.
+        if (!hasTierName(animal)) {
+            animal.setCustomName(Component.literal("Feral ").append(animal.getName().copy())
+                    .withStyle(COLORS[tier]));
+        }
         animal.setCustomNameVisible(false);
     }
 
@@ -456,11 +529,33 @@ public final class MobDifficulty {
     }
 
     /**
-     * Damage multiplier for INDIRECT attacks (projectiles, explosions), which bypass the
-     * ATTACK_DAMAGE attribute entirely. Prefer the exact baked damage modifier; for mobs without
-     * an attack attribute (ghasts), recover it from the health buff. 1.0 for unbuffed mobs.
+     * Whether this damage is a mob's own attack that bypasses its ATTACK_DAMAGE attribute: anything
+     * it shot or threw, evoker fangs, or its own blast (a creeper is its own direct entity). Melee is
+     * scaled through the attribute already. Thorns, sonic booms and the guardian beam's magic part are
+     * neither projectile nor explosion and stay vanilla, as does TNT a mob happened to set off.
      */
-    public static double indirectDamageMultiplier(Mob mob, SanctuaryConfig.MobScaling ms) {
+    private static boolean isIndirectAttack(Mob mob, DamageSource source) {
+        Entity direct = source.getDirectEntity();
+        return direct == mob ? source.is(DamageTypeTags.IS_EXPLOSION)
+                : direct instanceof Projectile || direct instanceof EvokerFangs;
+    }
+
+    /**
+     * Damage multiplier for INDIRECT attacks (projectiles, explosions), which bypass the
+     * ATTACK_DAMAGE attribute entirely; 1.0 for melee and for unbuffed or reverted mobs.
+     */
+    public static double indirectDamageMultiplier(Mob mob, DamageSource source, SanctuaryConfig.MobScaling ms) {
+        if (!ms.enabled || !isIndirectAttack(mob, source)) {
+            return 1.0;
+        }
+        return SurvivalLogic.indirectDamageMultiplier(bakedDamageMultiplier(mob, ms), ms.indirectDamageFactor);
+    }
+
+    /**
+     * Prefer the exact baked damage modifier; for mobs without an attack attribute (ghasts), recover
+     * it from the health buff.
+     */
+    private static double bakedDamageMultiplier(Mob mob, SanctuaryConfig.MobScaling ms) {
         AttributeInstance dmg = mob.getAttribute(Attributes.ATTACK_DAMAGE);
         AttributeModifier mod = dmg == null ? null : dmg.getModifier(DAMAGE_ID);
         if (mod != null) {
@@ -477,20 +572,16 @@ public final class MobDifficulty {
     }
 
     /**
-     * Strip a wild mob back to vanilla: attribute buffs removed, XP reward un-scaled (monsters;
-     * the spawn distance is recovered from the damage modifier), rabid/door-breaker status
+     * Strip a wild mob back to vanilla: attribute buffs removed, XP reward un-scaled (the spawn
+     * distance is recovered from the baked modifiers), rabid/door-breaker status
      * dropped, the mod's tier name cleared. A name a player gave it with a real name tag is
      * different text and is left alone.
      */
     private static void revertToVanilla(Mob mob, SanctuaryConfig.MobScaling ms, int tier) {
-        // Un-scale a monster's XP reward using the multipliers it got at spawn.
-        AttributeInstance dmgAttr = mob.getAttribute(Attributes.ATTACK_DAMAGE);
-        AttributeModifier dmgMod = dmgAttr == null ? null : dmgAttr.getModifier(DAMAGE_ID);
-        if (dmgMod != null && ms.damagePerBlock > 0) {
-            double beyond = SurvivalLogic.beyondFromDamageBonus(dmgMod.amount(), ms.damagePerBlock,
-                    ms.damageCurveExponent);
-            double xpMult = SurvivalLogic.mobPowerMultiplier(beyond, ms.xpPerBlock, ms.xpMaxMultiplier,
-                    ms.damageCurveExponent);
+        // Un-scale the XP reward, if this object's was scaled, by the multiplier it got at spawn.
+        AttributeInstance hpAttr = mob.getAttribute(Attributes.MAX_HEALTH);
+        if (hpAttr != null && hpAttr.removeModifier(XP_SCALED_ID)) {
+            double xpMult = bakedXpMultiplier(mob, ms);
             if (xpMult > 1.0) {
                 mob.xpReward = (int) Math.max(0, Math.round(mob.xpReward / xpMult));
             }

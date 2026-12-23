@@ -3,6 +3,8 @@ package com.k33bz.sanctuary.guard;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
+import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -11,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Reserved-name / allowed-IP guard config, written to {@code config/sanctuary_login_guard.json}.
@@ -30,6 +33,10 @@ public final class LoginGuardConfig {
 
     private static volatile LoginGuardConfig cached;
     private static volatile long cachedMtime = -1L;
+    /** The broken version of the file already reported, so each login does not log it again. */
+    private static volatile long reportedMtime = -1L;
+
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
 
     /** Resolved lazily so class-load never touches the Fabric loader (keeps the logic unit-testable). */
     private static Path configFile() {
@@ -55,6 +62,19 @@ public final class LoginGuardConfig {
      * <b>Never add a docker bridge range</b> — that would let a mangled-source WAN attempt through.
      */
     public List<String> allowedCidrs = defaultAllowedCidrs();
+
+    /**
+     * Refuse names that are not 1-16 letters, digits or underscores. Offline mode lets a modified
+     * client join as {@code @a}, which every command that names the player would read as "everyone".
+     */
+    public boolean rejectUnsafeNames = true;
+
+    /**
+     * Prefixes allowed in front of such a name, for {@code rejectUnsafeNames}. A server with Bedrock
+     * players through Floodgate needs its username prefix here, usually {@code "."}. One with an
+     * {@code @} in it is ignored.
+     */
+    public List<String> allowedNamePrefixes = new ArrayList<>();
 
     /** Shown to a rejected connection. */
     public String kickMessage = "That name is reserved. Connect from an authorized network.";
@@ -83,8 +103,9 @@ public final class LoginGuardConfig {
 
     /** Current config, reloaded from disk when the file changed. Never returns null. */
     public static LoginGuardConfig get() {
+        long mtime = -1L;
         try {
-            long mtime = Files.exists(configFile()) ? Files.getLastModifiedTime(configFile()).toMillis() : 0L;
+            mtime = Files.exists(configFile()) ? Files.getLastModifiedTime(configFile()).toMillis() : 0L;
             LoginGuardConfig c = cached;
             if (c != null && mtime == cachedMtime) {
                 return c;
@@ -94,43 +115,61 @@ public final class LoginGuardConfig {
             cachedMtime = mtime;
             return c;
         } catch (Exception e) {
-            // On any error, fall back to the last good config (or fail-open defaults) so a bad edit
-            // never locks the server out — the guard is protection, not a foot-gun.
+            // On any error, fall back to the last good config (or the defaults) so a bad edit never
+            // locks the server out — the guard is protection, not a foot-gun. The file is left as it
+            // is and read again at the next login.
             LoginGuardConfig c = cached;
+            if (reportedMtime != mtime || mtime == -1L) {
+                reportedMtime = mtime;
+                Sanctuary.LOGGER.error("login-guard: {} could not be read; using {} until it is fixed", configFile(),
+                        c != null ? "the last good settings" : "the DEFAULT protected names and networks", e);
+            }
             return c != null ? c : new LoginGuardConfig();
         }
     }
 
-    private static LoginGuardConfig load() {
-        try {
-            if (Files.exists(configFile())) {
-                LoginGuardConfig c = GSON.fromJson(Files.readString(configFile()), LoginGuardConfig.class);
-                if (c == null) {
-                    c = new LoginGuardConfig();
-                }
-                if (c.protectedNames == null) c.protectedNames = defaultProtectedNames();
-                if (c.allowedCidrs == null) c.allowedCidrs = defaultAllowedCidrs();
-                if (c.kickMessage == null) c.kickMessage = new LoginGuardConfig().kickMessage;
-                return c;
-            }
-        } catch (IOException | RuntimeException e) {
-            // fall through to a fresh default + rewrite
+    /** Writes the defaults only when there is no file; throws when there is one that cannot be read. */
+    private static LoginGuardConfig load() throws IOException {
+        if (Files.exists(configFile())) {
+            return parse(Files.readString(configFile()));
         }
         LoginGuardConfig c = new LoginGuardConfig();
         c.save();
         return c;
     }
 
+    /** Throws on broken or empty JSON. */
+    static LoginGuardConfig parse(String json) {
+        LoginGuardConfig c = GSON.fromJson(json, LoginGuardConfig.class);
+        if (c == null) throw new com.google.gson.JsonSyntaxException("the file is empty");
+        if (c.protectedNames == null) c.protectedNames = defaultProtectedNames();
+        if (c.allowedCidrs == null) c.allowedCidrs = defaultAllowedCidrs();
+        if (c.allowedNamePrefixes == null) c.allowedNamePrefixes = new ArrayList<>();
+        if (c.kickMessage == null) c.kickMessage = new LoginGuardConfig().kickMessage;
+        return c;
+    }
+
     private void save() {
         try {
-            Files.createDirectories(configFile().getParent());
-            Files.writeString(configFile(), GSON.toJson(this));
+            StoreIO.writeAtomic(configFile(), GSON.toJson(this));
         } catch (IOException ignored) {
             // best-effort; a read-only config dir just means no seed file, defaults still apply
         }
     }
 
     // ---- decision ----------------------------------------------------------
+
+    /** False for a name to refuse outright: see {@link #rejectUnsafeNames}. */
+    public boolean isAcceptableName(String name) {
+        if (!rejectUnsafeNames) return true;
+        if (name == null) return false;
+        if (PLAIN_NAME.matcher(name).matches()) return true;
+        for (String p : allowedNamePrefixes) {
+            if (p != null && !p.contains("@") && name.startsWith(p)
+                    && PLAIN_NAME.matcher(name.substring(p.length())).matches()) return true;
+        }
+        return false;
+    }
 
     /** True if {@code name} is on the protected list (case-insensitive). */
     public boolean isProtected(String name) {

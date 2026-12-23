@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Mob;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,6 +40,8 @@ public final class KillMetrics {
 
     private static Map<String, Cell> cells;
     private static boolean dirty = false;
+    /** The file could not be read and could not be set aside either: do not write over it. */
+    private static boolean saveBlocked = false;
 
     private static final Gson GSON = new GsonBuilder().create();
 
@@ -89,14 +92,14 @@ public final class KillMetrics {
         flush();
     }
 
-    /** Persist if anything changed (called on an interval; cheap no-op otherwise). */
+    /** Persist if anything changed (called once a minute and at shutdown; cheap no-op otherwise). */
     public static void flush() {
-        if (!dirty || cells == null) {
+        if (!dirty || cells == null || saveBlocked) {
             return;
         }
-        dirty = false;
         try {
-            Files.writeString(path(), GSON.toJson(cells));
+            StoreIO.writeAtomic(path(), GSON.toJson(cells));
+            dirty = false;
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save kill metrics", e);
         }
@@ -113,7 +116,10 @@ public final class KillMetrics {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load kill metrics; starting empty", e);
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the kill metrics; starting empty. The old file: {}",
+                    kept == null ? path() + " (left in place, nothing will be saved)" : kept, e);
         }
         return new HashMap<>();
     }

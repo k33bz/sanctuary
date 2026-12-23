@@ -10,6 +10,7 @@ import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Files;
@@ -183,7 +184,9 @@ public final class Achievements {
             return;
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (skipped(cfg, player)) {
+            // Too new: nothing is recorded, so a later sweep pays everything earned until then.
+            if (skipped(cfg, player) || !AchievementLogic.playedEnough(
+                    player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)), cfg.achievementMinPlayMinutes)) {
                 continue;
             }
             List<String> done = state().players.computeIfAbsent(player.getUUID().toString(), k -> new ArrayList<>());

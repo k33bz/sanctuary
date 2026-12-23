@@ -212,7 +212,7 @@ public final class NightEvents {
         return switch (ev) {
             case BLOOD_MOON -> "A Blood Moon rises — the wild swells with buffed horrors. Stay in a sanctuary.";
             case THE_HUNT -> "The Hunt begins — out in the wild, they will seek you and break your doors.";
-            case METEOR_SHOWER -> "A Meteor Shower falls on the wildlands — danger, and rare spoils, rain down.";
+            case METEOR_SHOWER -> "A Meteor Shower falls on the wildlands — danger rains down. Watch the sky.";
             case STILL_NIGHT -> "A Still Night settles — the wild rests easy tonight.";
             case BAD_AIR -> "Bad Air seeps through the deep — below the surface, breath fails. Carry Water Breathing.";
             case THE_SWARM -> "The Swarm wakes in the deep — the caves seethe with hunting things tonight.";
@@ -227,7 +227,7 @@ public final class NightEvents {
         return switch (ev) {
             case BLOOD_MOON -> "Wild mobs are stronger and more numerous";
             case THE_HUNT -> "You are being hunted in the wild";
-            case METEOR_SHOWER -> "Falling hazards + distance-tiered drops";
+            case METEOR_SHOWER -> "Falling hazards out in the wild";
             case STILL_NIGHT -> "Fewer spawns, a small boon";
             case BAD_AIR -> "Underground: toxic air, deadly without Water Breathing";
             case THE_SWARM -> "Underground: far more cave hostiles";

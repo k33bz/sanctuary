@@ -1,6 +1,7 @@
 name: publish
 
-# Publishes the mod jar to Modrinth when a GitHub release is published.
+# Publishes the mod jar to Modrinth: dispatched by release.yml for a pushed tag, or when a release
+# is published by hand.
 # Manual backfill: Actions -> publish -> Run workflow, enter an existing tag.
 # Requires the MODRINTH_TOKEN repo secret (PAT with the "Create versions" scope).
 
@@ -28,6 +29,17 @@ jobs:
           cache: gradle
       - name: Build
         run: ./gradlew build
+      # A dispatch carries no release, so its text is read from the release itself. The random
+      # delimiter keeps a line of the text from ending the output early.
+      - name: Read the changelog
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          end="end-$(openssl rand -hex 16)"
+          body=$(gh release view "$TAG" --json body --jq .body)
+          printf 'body<<%s\n%s\n%s\n' "$end" "$body" "$end" >> "$GITHUB_OUTPUT"
       - name: Publish to Modrinth
         uses: Kir-Antipov/mc-publish@v3.3
         with:
@@ -36,4 +48,4 @@ jobs:
           files: build/libs/!(*-@(dev|sources|javadoc)).jar
           loaders: fabric
           # game version + Fabric API dependency are read from fabric.mod.json
-          changelog: ${{ github.event.release.body }}
+          changelog: ${{ steps.notes.outputs.body }}

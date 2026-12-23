@@ -60,10 +60,10 @@ public class AnchorMenu extends SimpleGui {
     private void refresh() {
         long now = player.level().getGameTime();
         SanctuaryConfig cfg = Sanctuary.CONFIG;
-        boolean dormant = !anchor.isExempt() && !anchor.isActive(now);
+        boolean dormant = !anchor.isActive(now);
 
         // Input (top): where fuel goes. Click it with fuel on your cursor.
-        if (anchor.isExempt()) {
+        if (!anchor.needsFuel()) {
             this.setSlot(0, new GuiElementBuilder(Items.BARRIER)
                     .setName(Component.literal("Eternal").withStyle(ChatFormatting.LIGHT_PURPLE))
                     .setLore(List.of(Component.literal("This sanctuary needs no fuel.")
@@ -94,9 +94,9 @@ public class AnchorMenu extends SimpleGui {
 
         // Fuel gauge (bottom): the banked charge in plain numbers.
         double cap = cfg == null ? 1536.0 : cfg.anchorMaxFuelHours;
-        double hours = anchor.isExempt() ? Double.MAX_VALUE : anchor.hoursLeft(now);
+        double hours = !anchor.needsFuel() ? Double.MAX_VALUE : anchor.hoursLeft(now);
         java.util.List<Component> gauge = new java.util.ArrayList<>();
-        gauge.add(anchor.isExempt()
+        gauge.add(!anchor.needsFuel()
                 ? Component.literal("∞ — eternal").withStyle(ChatFormatting.LIGHT_PURPLE)
                 : Component.literal(String.format(Locale.ROOT, "%.1f h banked (cap %.0f h)", hours, cap))
                         .withStyle(ChatFormatting.GRAY));
@@ -133,7 +133,7 @@ public class AnchorMenu extends SimpleGui {
         if (anchor.id != null) {
             lore.add(Component.literal("id: " + AnchorState.shortId(anchor.id)).withStyle(ChatFormatting.DARK_GRAY));
         }
-        if (!anchor.isExempt()) {
+        if (anchor.needsFuel()) {
             lore.add(Component.literal(countdown(anchor.hoursLeft(now)))
                     .withStyle(ChatFormatting.valueOf(t[1])));
         }
@@ -141,7 +141,7 @@ public class AnchorMenu extends SimpleGui {
         this.setSlot(2, GuiElementBuilder.from(crystal).setLore(lore));
 
         // Flame gauge = charge fraction of the cap (a full flame is a fully banked sanctuary).
-        int frac = anchor.isExempt() ? 1000
+        int frac = !anchor.needsFuel() ? 1000
                 : (int) Math.round(1000.0 * Math.max(0.0, Math.min(1.0, hours / Math.max(1.0, cap))));
         this.sendProperty(ScreenProperty.MAX_FUEL_BURN_TIME, 1000);
         this.sendProperty(ScreenProperty.FIRE_LEVEL, frac);

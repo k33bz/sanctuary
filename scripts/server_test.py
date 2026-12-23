@@ -214,6 +214,8 @@ def setup(workdir, jar, p):
         f.write("eula=true\n")
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
             "difficulty=hard", "view-distance=4", "simulation-distance=4",
             # Default 60: an empty server stops ticking, and nothing here ever joins.
@@ -312,8 +314,12 @@ def run(s, results, has_repair):
 
 def repair_scenarios(s, check):
     # Keep the test areas loaded without a player, and make repairs quick.
-    for area in ("-16 -16 80 32", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
+    for area in ("-16 -16 80 80", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
         s.send(f"forceload add {area}")
+    # The seeded anchors need a head standing on their spot: since 0.8.16 the sweep ends an anchor
+    # whose crystal is gone from a loaded chunk. Same tick as the forceload, so no sweep gets between.
+    for x in (0, 1000):
+        s.send(f"setblock {x} -60 0 minecraft:player_head")
     for t, sec in ((0, 1), (1, 3), (2, 5), (3, 6)):
         s.send(f"sanctuary set repair.tier{t}.delaySeconds {sec}")
     s.send("sanctuary set repair.maxPerTick 256")
@@ -379,6 +385,20 @@ def repair_scenarios(s, check):
     time.sleep(10)
     check("outside: not rebuilt", all_are(s, gone, 20, "minecraft:air"), f"({len(gone)} hole(s))")
 
+    # 5b. A wind charge breaks nothing in vanilla, so nothing may vanish in a sanctuary either.
+    wall(s, 40, 60)
+    time.sleep(1)
+    for x in (40, 42, 44):
+        s.send(f"summon minecraft:wind_charge {x}.5 -58.5 57 {{Motion:[0.0,0.0,1.0]}}")
+    time.sleep(3)
+    check("repair: wind charges leave the wall standing", holes(s, 40, 60) == [])
+
+    # 5c. A crystal that leaves the world without being broken by a player ends its sanctuary.
+    s.drain()
+    s.send("setblock 1000 -60 0 minecraft:air")
+    check("anchor: ends when its crystal is gone",
+          s.wait_for(r"Anchor at 1000,0 lost its crystal", 20) is not None)
+
 
 
 # Columns whose bedrock-floor pattern fingerprints the gathering world's seed: the floor's roughness
@@ -419,6 +439,20 @@ def reseed_verify(workdir, timeout, before, results):
         results.append((name, bool(ok), detail))
         print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}", flush=True)
 
+    # A grave out there whose headstone stood in the world that is about to be deleted.
+    path = os.path.join(workdir, "config", "sanctuary_graves.json")
+    store = {"graves": [], "yards": []}
+    if os.path.exists(path):
+        with open(path) as f:
+            store = json.load(f)
+    store["graves"].append({
+        "id": "ci000002", "owner": "00000000-0000-4000-8000-0000000000c1", "ownerName": "CITester",
+        "dim": "sanctuary:rssworld", "x": 4010.5, "y": 200.0, "z": 4010.5,
+        "diedAtMs": int(time.time() * 1000), "epitaphTier": 0, "displaysFresh": True, "displaysInOwnDim": True,
+        "items": [{"id": "minecraft:diamond", "count": 1}]})
+    with open(path, "w") as f:
+        json.dump(store, f, indent=2)
+
     s = Server(workdir)
     s.start()
     try:
@@ -438,6 +472,8 @@ def reseed_verify(workdir, timeout, before, results):
         check("re-seed: the gathering world generates different terrain",
               before is not None and after is not None and after != before,
               f"before={before} after={after}" if after == before else "")
+        check("re-seed: a grave in there gets its headstone back",
+              s.poll("execute if entity @e[type=minecraft:interaction,tag=sanctuary_grave_ci000002]", True, 45))
     finally:
         s.stop()
     return s

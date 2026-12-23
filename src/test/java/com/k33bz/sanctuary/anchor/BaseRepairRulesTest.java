@@ -73,6 +73,15 @@ class BaseRepairRulesTest {
     }
 
     @Test
+    void queuedDamageFollowsTheSpeedTheOwnerHasNow() {
+        long hit = 1_000_000L;
+        long normal = BaseRepairRules.dueAt(hit, 2, Mode.NORMAL, DELAY_S);
+        assertEquals(hit + 1800 * 20, normal);
+        assertEquals(hit + 180 * 20, BaseRepairRules.dueAt(hit, 2, Mode.TURBO, DELAY_S), "triple price, tenth of the wait");
+        assertTrue(BaseRepairRules.dueAt(hit, 2, Mode.SLOW, DELAY_S) > normal, "no fast repair at the slow price");
+    }
+
+    @Test
     void delayNeverDropsBelowOneSecond() {
         // Even turbo on the cheapest tier with a zero-second config waits a second, so a blast
         // never rebuilds inside the same tick the explosion is still resolving.
@@ -155,6 +164,49 @@ class BaseRepairRulesTest {
                 "minecraft:air", "minecraft:air", "minecraft:dirt", true, false, false));
     }
 
+    // --- the journal scan ---
+
+    /** Passes of {@code checks} checks and {@code budget} rebuilds until nothing restorable is left. */
+    private static int passesUntilDone(List<Boolean> restorable, int checks, int budget) {
+        int start = 0;
+        for (int pass = 1; pass <= 1000; pass++) {
+            int i = start;
+            int checksLeft = checks;
+            int budgetLeft = budget;
+            while (i < restorable.size() && checksLeft > 0 && budgetLeft > 0) {
+                checksLeft--;
+                if (restorable.get(i)) {
+                    restorable.remove(i);
+                    budgetLeft--;
+                } else {
+                    i++;
+                }
+            }
+            if (!restorable.contains(true)) {
+                return pass;
+            }
+            start = BaseRepairRules.nextScanStart(start, i, restorable.size(), checksLeft <= 0);
+        }
+        return -1;
+    }
+
+    @Test
+    void blockedEntriesDoNotHideTheOnesBehindThem() {
+        List<Boolean> queue = new java.util.ArrayList<>(java.util.Collections.nCopies(1000, false));
+        queue.addAll(java.util.Collections.nCopies(40, true));
+        int passes = passesUntilDone(queue, 256, 8);
+        assertTrue(passes > 0 && passes <= 10, "4 passes to get there, 5 to rebuild; took " + passes);
+        assertEquals(1000, queue.size(), "blocked entries are kept");
+    }
+
+    @Test
+    void theScanStartsOverAtTheEndAndStaysWhereItIsProductive() {
+        assertEquals(0, BaseRepairRules.nextScanStart(512, 700, 700, false));
+        assertEquals(0, BaseRepairRules.nextScanStart(512, 700, 700, true));
+        assertEquals(768, BaseRepairRules.nextScanStart(512, 768, 2000, true));
+        assertEquals(0, BaseRepairRules.nextScanStart(0, 9, 100, false), "a door's upper half comes back next second");
+    }
+
     // --- modes ---
 
     @Test
@@ -206,5 +258,14 @@ class BaseRepairRulesTest {
             }
         }
         assertEquals(24.0, spent, 1e-9);
+    }
+
+    /** A torch checked once before its wall was due, then left alone for a month, still waits for the wall. */
+    @Test
+    void timeNobodyTriedDoesNotCountAsWaitingForSupport() {
+        assertEquals(1000, BaseRepairRules.unsupportedSince(0, 0, 1000));
+        assertEquals(1000, BaseRepairRules.unsupportedSince(1000, 1000, 1020), "tried every second: the clock runs");
+        long month = 30L * 24 * 72000;
+        assertEquals(1020 - 1000 + 0L, (1020 + month) - BaseRepairRules.unsupportedSince(1000, 1020, 1020 + month));
     }
 }

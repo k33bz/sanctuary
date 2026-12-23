@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.net.InetAddress;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -94,5 +95,52 @@ class LoginGuardTest {
         LoginGuardConfig c = new LoginGuardConfig();
         assertFalse(c.isAllowedAddress(ip("172.20.0.1")), "docker bridge must never be a default-trusted source");
         assertFalse(c.isAllowedAddress(ip("172.17.0.1")));
+    }
+
+    // ---- unsafe names ------------------------------------------------------
+
+    @Test
+    void selectorNamesAreRefusedByDefault() {
+        LoginGuardConfig c = new LoginGuardConfig();
+        for (String bad : new String[]{"@a", "@e", "@p", "@r", "@a[x=1]", "", "a b", ".Steve", "x-y", "a=b", "abcdefghijklmnopq"}) {
+            assertFalse(c.isAcceptableName(bad), bad);
+        }
+        for (String ok : new String[]{"k33bz", "wheat1", "bf_1", "A", "abcdefghijklmnop"}) {
+            assertTrue(c.isAcceptableName(ok), ok);
+        }
+        c.rejectUnsafeNames = false;
+        assertTrue(c.isAcceptableName("@a"), "the switch turns the check off");
+    }
+
+    @Test
+    void bedrockPrefixCanBeAllowed() {
+        LoginGuardConfig c = new LoginGuardConfig();
+        c.allowedNamePrefixes.add(".");
+        assertTrue(c.isAcceptableName(".Steve"));
+        assertFalse(c.isAcceptableName("."));
+        assertFalse(c.isAcceptableName("..Steve"));
+        assertFalse(c.isAcceptableName("@a"));
+        c.allowedNamePrefixes.add("@");
+        assertFalse(c.isAcceptableName("@a"), "a selector prefix would reopen the hole");
+    }
+
+    // ---- the file ----------------------------------------------------------
+
+    /** Loading must fail loudly, so get() keeps the last good config and nothing is written. */
+    @Test
+    void brokenFileThrowsInsteadOfBecomingDefaults() {
+        assertThrows(RuntimeException.class,
+                () -> LoginGuardConfig.parse("{\"protectedNames\": [\"mine\"] \"enabled\": true}"));
+        assertThrows(RuntimeException.class, () -> LoginGuardConfig.parse(""));
+    }
+
+    @Test
+    void fileFromBeforeTheNameCheckGetsItsDefaults() {
+        LoginGuardConfig c = LoginGuardConfig.parse("{\"enabled\": true, \"protectedNames\": [\"mine\"]}");
+        assertTrue(c.isProtected("mine"));
+        assertFalse(c.isProtected("k33bz"), "the admin's list replaces the default one");
+        assertTrue(c.rejectUnsafeNames);
+        assertFalse(c.isAcceptableName("@a"));
+        assertTrue(LoginGuardConfig.parse("{\"allowedNamePrefixes\": null}").isAcceptableName("Steve"));
     }
 }

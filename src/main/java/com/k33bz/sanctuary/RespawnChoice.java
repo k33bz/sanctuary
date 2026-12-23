@@ -20,12 +20,15 @@ import net.minecraft.server.dialog.body.PlainMessage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.stats.Stats;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import com.k33bz.sanctuary.anchor.AnchorState;
 
 import java.io.IOException;
@@ -46,15 +49,19 @@ import java.util.concurrent.ConcurrentHashMap;
  * resurrect at the death site (the corpse-run skip, pricier). Costs are a fraction of current
  * levels, multiplied by a repeat-death escalation that decays with time played (vanilla
  * PLAY_TIME stat, so it can't be waited out offline) and resets entirely when a new XP milestone
- * is reached. The free option never charges beyond the ordinary soul-retention loss — a bad
- * streak can't spiral a player to zero. Escalation persists in config/sanctuary_deaths.json.
+ * is reached. Sanctuaries only stand in scaling dimensions, so a player who respawns anywhere else
+ * keeps vanilla's placement and gets no offer. The free option never charges beyond the ordinary
+ * soul-retention loss — a bad streak can't spiral a player to zero. Escalation persists in
+ * config/sanctuary_deaths.json.
  */
 public final class RespawnChoice {
     private RespawnChoice() {
     }
 
-    /** A pending post-death offer. Positions are only offered within the same dimension. */
+    /** A pending post-death offer. It can only be used in the dimension it was made in. */
     private static final class Offer {
+        String dim;
+        double escalation;
         double deathX, deathY, deathZ;
         String deathDim;
         double bedX, bedY, bedZ;
@@ -71,8 +78,17 @@ public final class RespawnChoice {
         int milestones;      // milestone count at last update (crossing a new one resets)
     }
 
+    /** Where a player under respawn immunity woke; leaving that spot ends the immunity. */
+    private record Guard(ResourceKey<Level> dim, Vec3 at) {
+    }
+
     private static final Map<UUID, Offer> PENDING = new ConcurrentHashMap<>();
+    private static final Map<UUID, Guard> GUARDED = new ConcurrentHashMap<>();
+    private static final double GUARD_BLOCKS = 5.0;
+    private static final int GUARD_AMPLIFIER = 4;
+    private static final int[][] SEARCH_COLUMNS = SurvivalLogic.columnsWithin(4);
     private static Map<String, Ledger> ledger;
+    private static boolean ledgerLocked = false; // unreadable and could not be set aside: never overwrite
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int TICKS_PER_SECOND = 20;
 
@@ -88,7 +104,11 @@ public final class RespawnChoice {
                             new TypeToken<Map<String, Ledger>>() { }.getType());
                 }
             } catch (Exception e) {
-                Sanctuary.LOGGER.warn("[sanctuary] could not read death ledger", e);
+                Path aside = StoreIO.quarantine(path());
+                ledgerLocked = aside == null;
+                Sanctuary.LOGGER.warn("[sanctuary] could not read the death ledger; repeat-death tolls start "
+                        + "from zero ({})", aside == null ? "the file stays, new tolls are not saved"
+                        : "kept as " + aside.getFileName(), e);
             }
             if (ledger == null) {
                 ledger = new HashMap<>();
@@ -98,8 +118,11 @@ public final class RespawnChoice {
     }
 
     private static void save() {
+        if (ledgerLocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(ledger()));
+            StoreIO.writeAtomic(path(), GSON.toJson(ledger()));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] could not save death ledger", e);
         }
@@ -127,9 +150,44 @@ public final class RespawnChoice {
         return u.priced;
     }
 
+    /**
+     * Per-player tick. Reaching a milestone clears the toll there and then: levels are spent, so by the
+     * next death the milestone may be gone again. Also ends the respawn immunity of a player who left.
+     */
+    public static void tickPlayer(ServerPlayer player, SanctuaryConfig cfg) {
+        Guard guard = GUARDED.get(player.getUUID());
+        if (guard != null) {
+            MobEffectInstance immunity = player.getEffect(MobEffects.RESISTANCE);
+            if (immunity == null || immunity.getAmplifier() != GUARD_AMPLIFIER) {
+                GUARDED.remove(player.getUUID()); // ran out by itself
+            } else if (!player.level().dimension().equals(guard.dim())
+                    || player.position().distanceToSqr(guard.at()) > GUARD_BLOCKS * GUARD_BLOCKS) {
+                endProtect(player);
+            }
+        }
+        Ledger entry = ledger().get(player.getUUID().toString());
+        if (entry == null) {
+            return;
+        }
+        int milestonesNow = SurvivalLogic.milestonesReached(player.experienceLevel, cfg.milestonesArray());
+        if (RespawnLedger.cleansed(milestonesNow, entry.milestones)) {
+            entry.escalation = 0.0;
+            entry.milestones = milestonesNow;
+            save();
+        }
+    }
+
+    /** A player under respawn immunity who attacks gives it up at once. The offer stays open. */
+    public static void onDealtDamage(ServerPlayer attacker) {
+        if (GUARDED.containsKey(attacker.getUUID())) {
+            clearProtect(attacker);
+        }
+    }
+
     /** Record where the player fell; called alongside {@link #onDeath}. */
     public static void recordDeath(ServerPlayer oldPlayer, double escalation, SanctuaryConfig cfg) {
         Offer offer = new Offer();
+        offer.escalation = escalation;
         offer.deathX = oldPlayer.getX();
         offer.deathY = oldPlayer.getY();
         offer.deathZ = oldPlayer.getZ();
@@ -148,7 +206,8 @@ public final class RespawnChoice {
      * After vanilla places the respawned player (bed or world spawn): capture that spot as the
      * bed option, move them to the nearest active sanctuary (the free default), and open the
      * choice dialog. If no sanctuary exists, vanilla's placement stands and only the
-     * resurrect option is offered.
+     * resurrect option is offered. Outside the scaling dimensions (a respawn anchor in the Nether, a
+     * bed in the gathering world) the respawn is plain vanilla: anchor coordinates mean nothing there.
      */
     public static void onRespawn(ServerPlayer player, SanctuaryConfig cfg) {
         Offer offer = PENDING.get(player.getUUID());
@@ -156,7 +215,12 @@ public final class RespawnChoice {
             return;
         }
         ServerLevel level = (ServerLevel) player.level();
+        if (!cfg.isScalingDimension(level)) {
+            PENDING.remove(player.getUUID());
+            return;
+        }
         String dimNow = level.dimension().identifier().toString();
+        offer.dim = dimNow;
 
         // A set respawn point (bed / respawn anchor) means vanilla just placed them at it.
         offer.hasBed = player.getRespawnConfig() != null;
@@ -165,14 +229,11 @@ public final class RespawnChoice {
         offer.bedZ = player.getZ();
 
         double[] anchor = nearestAnchor(level, offer.deathX, offer.deathZ, cfg);
-        if (anchor != null) {
-            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) anchor[0], (int) anchor[1]);
-            safePlace(level, player, anchor[0] + 0.5, y + 1.0, anchor[1] + 0.5);
-        }
+        boolean atSanctuary = anchor != null && placeAtSurface(level, player, anchor[0] + 0.5, anchor[1] + 0.5);
         offer.expiresAtTick = level.getGameTime() + cfg.respawnOfferTimeoutSeconds * (long) TICKS_PER_SECOND;
         // Nothing may kill the player while the respawn dialog is open (suffocation, mobs, lava,
         // fall) — grant full damage immunity for the offer window. Trimmed to a brief grace once
-        // they choose (see endProtect); expires on its own if they walk away from the menu.
+        // they choose or walk away from the menu (see endProtect), gone at once if they attack.
         protect(player, cfg.respawnOfferTimeoutSeconds * TICKS_PER_SECOND + 2 * TICKS_PER_SECOND);
 
         // Owned active PLACED anchors, nearest-to-death first — a player who holds two or more
@@ -180,7 +241,7 @@ public final class RespawnChoice {
         offer.ownedAnchors = ownedActiveAnchors(level, player, offer.deathX, offer.deathZ);
 
         boolean offerBack = offer.deathDim.equals(dimNow);
-        openDialog(player, offer, anchor != null, offerBack);
+        openDialog(player, offer, atSanctuary, offerBack);
     }
 
     /** Nearest active anchor (config or placed) to a point, as {x, z}; null if none. */
@@ -234,7 +295,7 @@ public final class RespawnChoice {
                         ? "Your soul settles at the nearest sanctuary."
                         : "No sanctuary answered; you woke where the world put you.")
                 .withStyle(ChatFormatting.GRAY);
-        if (offer.bedCost > SurvivalLogic.respawnCostLevels(1, 0, 0, 1)) {
+        if (offer.escalation > 0.0) {
             text.append(Component.literal("\nRepeat deaths have raised your toll — it fades as you live, "
                     + "and clears at your next milestone.").withStyle(ChatFormatting.DARK_GRAY));
         }
@@ -312,6 +373,9 @@ public final class RespawnChoice {
             player.sendSystemMessage(Component.literal("That door has closed.").withStyle(ChatFormatting.GRAY));
             return 0;
         }
+        if (inAnotherWorld(player, offer)) {
+            return 0;
+        }
         AnchorState.PlacedAnchor target = null;
         for (AnchorState.PlacedAnchor a : offer.ownedAnchors) {
             if (anchorId.equals(a.id)) {
@@ -324,8 +388,11 @@ public final class RespawnChoice {
                     .withStyle(ChatFormatting.GRAY));
             return 0;
         }
-        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) target.x, (int) target.z);
-        safePlace(level, player, target.x, y + 1.0, target.z);
+        if (!placeAtSurface(level, player, target.x, target.z)) {
+            player.sendSystemMessage(Component.literal("There is no safe ground at that sanctuary.")
+                    .withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
         endProtect(player);
         PENDING.remove(player.getUUID());
         String where = (target.name != null && !target.name.isBlank())
@@ -335,7 +402,17 @@ public final class RespawnChoice {
         return 1;
     }
 
-    /** Dialog button backend: {@code sanctuaryrespawn bed|back}. Charges levels, then teleports. */
+    /** Refusal (nothing charged) when the player has left the dimension the offer was made in. */
+    private static boolean inAnotherWorld(ServerPlayer player, Offer offer) {
+        if (player.level().dimension().identifier().toString().equals(offer.dim)) {
+            return false;
+        }
+        player.sendSystemMessage(Component.literal("That door only opens in the world you woke in.")
+                .withStyle(ChatFormatting.GRAY));
+        return true;
+    }
+
+    /** Dialog button backend: {@code sanctuaryrespawn bed|back}. Finds a spot, charges levels, teleports. */
     public static int applyChoice(ServerPlayer player, String choice) {
         Offer offer = PENDING.get(player.getUUID());
         ServerLevel level = (ServerLevel) player.level();
@@ -348,8 +425,13 @@ public final class RespawnChoice {
         // the offer and trim the menu immunity to a short landing grace.
         if ("rest".equals(choice)) {
             PENDING.remove(player.getUUID());
-            endProtect(player);
+            if (GUARDED.containsKey(player.getUUID())) {
+                endProtect(player);
+            }
             return 1;
+        }
+        if (inAnotherWorld(player, offer)) {
+            return 0;
         }
         boolean back = "back".equals(choice);
         if (back && !offer.deathDim.equals(level.dimension().identifier().toString())) {
@@ -368,15 +450,23 @@ public final class RespawnChoice {
                     .withStyle(ChatFormatting.RED));
             return 0;
         }
+        BlockPos spot = back
+                ? findSpot(level, BlockPos.containing(offer.deathX, offer.deathY + 0.25, offer.deathZ))
+                : findSpot(level, BlockPos.containing(offer.bedX, offer.bedY, offer.bedZ));
+        if (spot == null) {
+            player.sendSystemMessage(Component.literal("There is no safe ground "
+                            + (back ? "where you fell" : "at your bed") + ". Nothing was charged.")
+                    .withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
         player.giveExperienceLevels(-cost);
         StatBoards.addScore(player, "sanct_toll", cost);
+        placeOn(player, spot);
         if (back) {
-            safePlace(level, player, offer.deathX, offer.deathY + 0.25, offer.deathZ);
             player.sendSystemMessage(Component.literal(String.format(Locale.ROOT,
                             "You claw your way back for %d levels.", cost))
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
         } else {
-            safePlace(level, player, offer.bedX, offer.bedY, offer.bedZ);
             player.sendSystemMessage(Component.literal(String.format(Locale.ROOT,
                             "Home, for %d levels.", cost))
                     .withStyle(ChatFormatting.LIGHT_PURPLE));
@@ -389,28 +479,46 @@ public final class RespawnChoice {
     // ---- safe placement + respawn immunity ------------------------------------------------
 
     /**
-     * Teleport the player to a spot they can actually stand in near {@code (x,y,z)}: two passable
-     * blocks (feet + head) over solid ground, no lava/water. Scans a few blocks around the target,
-     * preferring the closest; if none is found (deep in rock), drops to the surface column and
-     * clears the two occupied blocks. Fixes respawning inside a wall and suffocating instantly.
+     * A spot the player can actually stand in near {@code origin}: two passable blocks (feet + head)
+     * over solid ground, no lava/water. Scans up and down the target's own column first, then the
+     * columns around it, nearest first. Null when there is none (deep in rock, open sea, a lava lake).
      */
-    private static void safePlace(ServerLevel level, ServerPlayer player, double x, double y, double z) {
-        BlockPos origin = BlockPos.containing(x, y, z);
-        BlockPos spot = null;
-        for (int dy : new int[] {0, 1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4}) {
-            BlockPos p = origin.above(dy);
-            if (standable(level, p)) {
-                spot = p;
-                break;
+    private static BlockPos findSpot(ServerLevel level, BlockPos origin) {
+        for (int[] column : SEARCH_COLUMNS) {
+            for (int dy : new int[] {0, 1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4}) {
+                BlockPos p = origin.offset(column[0], dy, column[1]);
+                if (standable(level, p)) {
+                    return p;
+                }
             }
         }
-        if (spot == null) {
-            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, origin.getX(), origin.getZ());
-            spot = new BlockPos(origin.getX(), top + 1, origin.getZ());
-            clearBlock(level, spot);
-            clearBlock(level, spot.above());
-        }
+        return null;
+    }
+
+    private static void placeOn(ServerPlayer player, BlockPos spot) {
+        // During the respawn event the connection still holds the dead player, and teleportTo moves that
+        // one: without this the new player's position stays at the bed until the client answers.
+        player.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
         player.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+    }
+
+    /**
+     * The free placements: the surface at a sanctuary. With no footing nearby the player floats on
+     * open water; over lava they are not moved at all and this returns false.
+     */
+    private static boolean placeAtSurface(ServerLevel level, ServerPlayer player, double x, double z) {
+        BlockPos column = BlockPos.containing(x, 0, z);
+        level.getChunkAt(column); // getHeight answers bedrock level for a chunk that is not loaded
+        BlockPos surface = column.atY(level.getHeight(Heightmap.Types.MOTION_BLOCKING, column.getX(), column.getZ()));
+        BlockPos spot = findSpot(level, surface);
+        if (spot == null) {
+            if (level.getFluidState(surface.below()).is(FluidTags.LAVA)) {
+                return false;
+            }
+            spot = surface;
+        }
+        placeOn(player, spot);
+        return true;
     }
 
     private static boolean standable(ServerLevel level, BlockPos p) {
@@ -423,24 +531,33 @@ public final class RespawnChoice {
         return s.getCollisionShape(level, p).isEmpty() && s.getFluidState().isEmpty();
     }
 
-    private static void clearBlock(ServerLevel level, BlockPos p) {
-        BlockState s = level.getBlockState(p);
-        if (!s.getCollisionShape(level, p).isEmpty() || !s.getFluidState().isEmpty()) {
-            level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
-        }
-    }
-
     /** Full damage immunity (Resistance V + Fire Resistance) for {@code ticks} — the menu window. */
     private static void protect(ServerPlayer player, int ticks) {
-        player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, ticks, 4, false, false, false));
-        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, ticks, 0, false, false, false));
+        grantImmunity(player, ticks);
+        GUARDED.put(player.getUUID(), new Guard(player.level().dimension(), player.position()));
     }
 
     /** Once a choice is made, trim the immunity to a 3s landing grace (no minutes of invulnerability). */
     private static void endProtect(ServerPlayer player) {
-        player.removeEffect(MobEffects.RESISTANCE);
-        player.removeEffect(MobEffects.FIRE_RESISTANCE);
-        player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 3 * TICKS_PER_SECOND, 4, false, false, false));
-        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 3 * TICKS_PER_SECOND, 0, false, false, false));
+        clearProtect(player);
+        grantImmunity(player, 3 * TICKS_PER_SECOND);
+    }
+
+    private static void grantImmunity(ServerPlayer player, int ticks) {
+        player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, ticks, GUARD_AMPLIFIER, false, false, false));
+        player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, ticks, 0, false, false, false));
+    }
+
+    /** Take back what {@link #protect} gave, but not a potion drunk since (those show particles). */
+    private static void clearProtect(ServerPlayer player) {
+        GUARDED.remove(player.getUUID());
+        MobEffectInstance resistance = player.getEffect(MobEffects.RESISTANCE);
+        if (resistance != null && resistance.getAmplifier() == GUARD_AMPLIFIER) {
+            player.removeEffect(MobEffects.RESISTANCE);
+        }
+        MobEffectInstance fire = player.getEffect(MobEffects.FIRE_RESISTANCE);
+        if (fire != null && !fire.isVisible()) {
+            player.removeEffect(MobEffects.FIRE_RESISTANCE);
+        }
     }
 }

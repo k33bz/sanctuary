@@ -3,6 +3,8 @@ package com.k33bz.sanctuary;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RespawnLedgerTest {
 
@@ -64,5 +66,17 @@ class RespawnLedgerTest {
         RespawnLedger.Update d4 = RespawnLedger.update(d3.nextStored, 0, 0.01, 1, 0, 0.25);
         assertEquals(0.0, d4.priced, 1e-9);
         assertEquals(0.25, d4.nextStored, 1e-9);
+    }
+
+    @Test
+    void milestoneReachedAndSpentBeforeDyingStillClearsTheToll() {
+        // two deaths below the first milestone leave a toll of 0.50 against a baseline of 0
+        assertTrue(RespawnLedger.cleansed(1, 0));   // the tick sees the milestone: toll 0, baseline 1
+        assertFalse(RespawnLedger.cleansed(1, 1));  // and only once
+        assertFalse(RespawnLedger.cleansed(0, 1));  // losing levels is not an achievement
+        // the levels are gone again by the next death, which is priced at the base cost
+        RespawnLedger.Update u = RespawnLedger.update(0.0, 0, 0.01, 0, 1, 0.25);
+        assertEquals(0.0, u.priced, 1e-9);
+        assertEquals(0.25, u.nextStored, 1e-9);
     }
 }

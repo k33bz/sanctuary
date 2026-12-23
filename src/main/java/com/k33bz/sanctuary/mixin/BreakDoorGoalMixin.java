@@ -10,9 +10,9 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import com.k33bz.sanctuary.anchor.BaseRepair;
 
 /**
- * System 12: a zombie breaking a door removes it outright (vanilla never drops the door), so a
- * door broken inside an active sanctuary is journaled — both halves — just before the removal,
- * and rebuilt later. No drop exists, so there is nothing to duplicate.
+ * System 12: a zombie breaking a door removes one half (the upper one, as a rule), and vanilla then
+ * breaks the other with drops. A door broken inside an active sanctuary is journaled — both halves —
+ * just before the removal, which also takes the other half without a drop, and rebuilt later.
  */
 @Mixin(BreakDoorGoal.class)
 public class BreakDoorGoalMixin {

@@ -5,6 +5,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -14,6 +15,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import com.k33bz.sanctuary.MobDifficulty;
@@ -64,7 +66,7 @@ final class EventDrivers {
                 if (!cfg.isScalingDimension(level)) {
                     continue;
                 }
-                for (Mob mob : level.getEntitiesOfClass(Mob.class, EVERYWHERE, m -> m.entityTags().contains(NightEvents.HUNTER_TAG))) {
+                for (Mob mob : level.getEntities(ANY_MOB, m -> m.entityTags().contains(NightEvents.HUNTER_TAG))) {
                     mob.removeTag(NightEvents.HUNTER_TAG);
                     mob.setTarget(null);
                     MobDifficulty.clearHuntDoorBreaker(mob); // revoke only Hunt-granted door-breaking
@@ -220,13 +222,15 @@ final class EventDrivers {
         }
     }
 
+    // Commands below name the player by UUID: a player name such as "@a" would be read as a selector.
+
     // ---- Still Night: a small boon ----
 
     private static void still(ServerPlayer player, ServerLevel level, SanctuaryConfig cfg) {
         SanctuaryConfig.NightEvents.Still c = cfg.nightEvents.still_night;
         // Re-apply the short boon each player-tick (~1s) so it stays continuously present through the night.
         run(level.getServer(), String.format(Locale.ROOT,
-                "effect give %s minecraft:regeneration %d %d true", player.getScoreboardName(),
+                "effect give %s minecraft:regeneration %d %d true", player.getStringUUID(),
                 Math.max(1, c.boonSeconds), Math.max(0, c.boonAmplifier)));
     }
 
@@ -301,7 +305,7 @@ final class EventDrivers {
         }
         // Continuous choking Nausea; the actual toxic damage is dealt on a fixed cadence from worldTick.
         if (cfg.nightEvents.bad_air.nausea) {
-            run(level.getServer(), "effect give " + player.getScoreboardName() + " minecraft:nausea 4 0 true");
+            run(level.getServer(), "effect give " + player.getStringUUID() + " minecraft:nausea 4 0 true");
         }
     }
 
@@ -321,7 +325,7 @@ final class EventDrivers {
         // minecraft:magic bypasses armour + difficulty scaling (unlike drown/generic); Resistance/absorption
         // still soak it, which is fair for a prepared player.
         run(level.getServer(), String.format(Locale.ROOT, "damage %s %.1f minecraft:magic",
-                player.getScoreboardName(), Math.max(0.5f, cfg.nightEvents.bad_air.damage)));
+                player.getStringUUID(), Math.max(0.5f, cfg.nightEvents.bad_air.damage)));
     }
 
     /** Tremors: interval cave-ins — Blindness + Nausea + a rumble, and a chance of falling-debris damage. */
@@ -333,7 +337,7 @@ final class EventDrivers {
         if (gt % Math.max(20, c.intervalTicks) >= Math.max(1, cfg.regenIntervalTicks)) {
             return; // fire once per interval window
         }
-        String name = player.getScoreboardName();
+        String name = player.getStringUUID();
         run(level.getServer(), "effect give " + name + " minecraft:blindness " + Math.max(1, c.blindnessTicks / 20) + " 0 true");
         run(level.getServer(), "effect give " + name + " minecraft:nausea 3 0 true");
         run(level.getServer(), String.format(Locale.ROOT,
@@ -351,7 +355,7 @@ final class EventDrivers {
             return;
         }
         if (cfg.nightEvents.the_gloom.darkness) {
-            run(level.getServer(), "effect give " + player.getScoreboardName() + " minecraft:darkness 3 0 true");
+            run(level.getServer(), "effect give " + player.getStringUUID() + " minecraft:darkness 3 0 true");
         }
     }
 
@@ -361,7 +365,7 @@ final class EventDrivers {
             return;
         }
         SanctuaryConfig.NightEvents.DeepRiches c = cfg.nightEvents.deep_riches;
-        String name = player.getScoreboardName();
+        String name = player.getStringUUID();
         int sec = Math.max(1, c.boonSeconds);
         run(level.getServer(), "effect give " + name + " minecraft:haste " + sec + " " + Math.max(0, c.hasteAmplifier) + " true");
         if (c.nightVision) {
@@ -372,7 +376,8 @@ final class EventDrivers {
 
     // ---- helpers ----
 
-    private static final AABB EVERYWHERE = new AABB(-3.0e7, -64, -3.0e7, 3.0e7, 320, 3.0e7);
+    /** For whole-level scans: walks the loaded mobs. A world-sized box walks 3.75 million empty sections. */
+    private static final EntityTypeTest<Entity, Mob> ANY_MOB = EntityTypeTest.forClass(Mob.class);
 
     private interface WildPlayerAction {
         void run(ServerLevel level, ServerPlayer player);
@@ -428,7 +433,7 @@ final class EventDrivers {
             if (players.isEmpty()) {
                 continue;
             }
-            for (Mob mob : level.getEntitiesOfClass(Mob.class, EVERYWHERE, m -> m instanceof Enemy)) {
+            for (Mob mob : level.getEntities(ANY_MOB, m -> m instanceof Enemy)) {
                 if (Sanctuary.blocksBeyondNearestAnchor(cfg, mob.getX(), mob.getZ()) <= 0.0) {
                     continue;
                 }

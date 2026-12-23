@@ -37,17 +37,18 @@ public final class GraveRobLogic {
      * @param nightOnly         config: only robbable at night
      * @param isNight           it is currently night in the overworld
      * @param elapsedHours      real hours since the death
-     * @param robbableAfterHours config: hours a wild grave must age before robbing
+     * @param publicHours       config: hours a grave is its owner's alone
+     * @param robbableAfterHours config: hours a wild grave must age before robbing (never less than publicHours)
      */
     public static boolean eligible(boolean enabled, boolean isOwner, boolean inGraveyard,
                                    boolean looted, boolean nightOnly, boolean isNight,
-                                   double elapsedHours, double robbableAfterHours) {
+                                   double elapsedHours, double publicHours, double robbableAfterHours) {
         return enabled
                 && !isOwner
                 && !inGraveyard
                 && !looted
                 && (!nightOnly || isNight)
-                && elapsedHours >= robbableAfterHours;
+                && elapsedHours >= Math.max(publicHours, robbableAfterHours);
     }
 
     /**

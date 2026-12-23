@@ -36,6 +36,47 @@ public final class GraveyardBounds {
         return dx * dx + dz * dz <= radius * radius;
     }
 
+    /** Is there fence (or wall, or gate) at this column? */
+    public interface Fence {
+        boolean at(int x, int z);
+    }
+
+    /**
+     * Flood a pen outward from the effigy until the fence stops it. Returns the ground inside the
+     * fence, or null once that is more than {@code max} blocks wide either way: the pen is open or
+     * too large. Only the interior is measured, so a full {@code max} x {@code max} pen is allowed
+     * wherever in it the effigy stands.
+     */
+    public static Rect flood(int originX, int originZ, int max, Fence fence) {
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        queue.add(new int[]{originX, originZ});
+        visited.add(key(originX, originZ));
+        int minX = originX, maxX = originX, minZ = originZ, maxZ = originZ;
+        while (!queue.isEmpty()) {
+            int[] cell = queue.poll();
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = cell[0] + d[0], nz = cell[1] + d[1];
+                if (!visited.add(key(nx, nz)) || fence.at(nx, nz)) {
+                    continue; // seen before, or the fence holds
+                }
+                minX = Math.min(minX, nx);
+                maxX = Math.max(maxX, nx);
+                minZ = Math.min(minZ, nz);
+                maxZ = Math.max(maxZ, nz);
+                if (maxX - minX + 1 > max || maxZ - minZ + 1 > max) {
+                    return null;
+                }
+                queue.add(new int[]{nx, nz});
+            }
+        }
+        return new Rect(minX, maxX, minZ, maxZ);
+    }
+
+    private static long key(int x, int z) {
+        return ((long) x << 32) | (z & 0xffffffffL);
+    }
+
     /** Why a resize was rejected (or {@link #OK}). */
     public enum Result {
         OK, NOT_LARGER, STRANDS_GRAVE

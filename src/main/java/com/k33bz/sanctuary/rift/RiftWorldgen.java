@@ -300,6 +300,7 @@ public final class RiftWorldgen {
         store.resetEpoch++; // players who logged out inside the old world are put on the new surface
         store.resetPhase = "IDLE";
         store.save();
+        com.k33bz.sanctuary.grave.Graves.markDisplaysLost(cfg.riftDimension); // graves outlive their world
         Sanctuary.LOGGER.warn("[sanctuary] gathering world {} re-seeded: folder {} deleted, {} rift record(s) "
                 + "dropped, epoch {}. It regenerates from its new seed as players enter.",
                 cfg.riftDimension, world, dropped, store.resetEpoch);

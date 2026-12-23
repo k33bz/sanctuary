@@ -215,6 +215,8 @@ def setup(workdir, jar, p):
         f.write("eula=true\n")
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
             # A random seed can put a village farm on anchor A; its water washes the crystal away.
             "level-seed=6510472651063970188",
@@ -470,6 +472,20 @@ def reseed_verify(workdir, timeout, before, results):
         results.append((name, bool(ok), detail))
         print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}", flush=True)
 
+    # A grave out there whose headstone stood in the world that is about to be deleted.
+    path = os.path.join(workdir, "config", "sanctuary_graves.json")
+    store = {"graves": [], "yards": []}
+    if os.path.exists(path):
+        with open(path) as f:
+            store = json.load(f)
+    store["graves"].append({
+        "id": "ci000002", "owner": "00000000-0000-4000-8000-0000000000c1", "ownerName": "CITester",
+        "dim": "sanctuary:rssworld", "x": 4010.5, "y": 200.0, "z": 4010.5,
+        "diedAtMs": int(time.time() * 1000), "epitaphTier": 0, "displaysFresh": True, "displaysInOwnDim": True,
+        "items": [{"id": "minecraft:diamond", "count": 1}]})
+    with open(path, "w") as f:
+        json.dump(store, f, indent=2)
+
     s = Server(workdir)
     s.start()
     try:
@@ -489,6 +505,8 @@ def reseed_verify(workdir, timeout, before, results):
         check("re-seed: the gathering world generates different terrain",
               before is not None and after is not None and after != before,
               f"before={before} after={after}" if after == before else "")
+        check("re-seed: a grave in there gets its headstone back",
+              s.poll("execute if entity @e[type=minecraft:interaction,tag=sanctuary_grave_ci000002]", True, 45))
     finally:
         s.stop()
     return s

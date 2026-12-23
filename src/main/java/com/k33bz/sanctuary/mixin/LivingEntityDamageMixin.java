@@ -4,10 +4,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import com.k33bz.sanctuary.MobDifficulty;
 import com.k33bz.sanctuary.SurvivalLogic;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
@@ -39,9 +41,15 @@ public class LivingEntityDamageMixin {
         // Any incoming damage marks the player in-combat (gates shield regen).
         Sanctuary.markCombat(player.getUUID(), serverLevel.getGameTime());
 
-        // Danger scaling is distance-from-anchor based, so it only applies in scaling dimensions
+        // Both scalings are distance-from-anchor based, so they only apply in scaling dimensions
         // (default: Overworld). The Nether/End keep vanilla damage.
-        if (!cfg.danger.enabled || !cfg.isScalingDimension(serverLevel) || !hasLivingAttacker(source)) {
+        if (!cfg.isScalingDimension(serverLevel)) {
+            return amount;
+        }
+        if (source.getEntity() instanceof Mob mob) {
+            amount *= (float) MobDifficulty.indirectDamageMultiplier(mob, source, cfg.mobScaling);
+        }
+        if (!cfg.danger.enabled || !hasLivingAttacker(source)) {
             return amount;
         }
 

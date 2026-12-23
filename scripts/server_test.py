@@ -14,6 +14,7 @@ What it covers:
            as vanilla (contents drop, not rebuilt); a torch waits for its wall; an anchor set to
            OFF journals but never rebuilds; outside every sanctuary nothing changes from vanilla
   crash    0.8.11.2: a door-breaker Drowned loaded in water must not take the server down
+  grave    a headstone raised by the mod shows its stone slab (not air)
   report   /sanctuary heal report runs
 
 Usage: python3 scripts/server_test.py [--jar build/libs/x.jar] [--workdir build/server-test]
@@ -215,6 +216,8 @@ def setup(workdir, jar, p):
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "difficulty=hard", "view-distance=4", "simulation-distance=4",
             # Default 60: an empty server stops ticking, and nothing here ever joins.
             "pause-when-empty-seconds=-1",
@@ -229,6 +232,20 @@ def setup(workdir, jar, p):
     ]}
     with open(os.path.join(workdir, "config", "sanctuary_anchors.json"), "w") as f:
         json.dump(anchors, f, indent=2)
+    # A grave whose headstone is still to be raised: the sweep draws it once its chunk is loaded.
+    grave = {"id": "ci000001", "owner": "00000000-0000-4000-8000-0000000000c1", "ownerName": "CITester",
+             "dim": "minecraft:overworld", "x": 70.5, "y": -60.0, "z": 40.5,
+             "diedAtMs": int(time.time() * 1000), "displaysInOwnDim": True,
+             "items": [{"id": "minecraft:diamond", "count": 1}]}
+    with open(os.path.join(workdir, "config", "sanctuary_graves.json"), "w") as f:
+        json.dump({"graves": [grave], "yards": []}, f, indent=2)
+    # A repair still waiting from 26.2 or older, which stored block states as Name/Properties.
+    stairs = {"Name": "minecraft:oak_stairs", "Properties": {
+        "facing": "east", "half": "top", "shape": "straight", "waterlogged": "false"}}
+    with open(os.path.join(workdir, "config", "sanctuary_repairs.json"), "w") as f:
+        json.dump({"entries": [{"anchorId": anchors["anchors"][0]["id"], "x": 70, "y": -60, "z": 66,
+                                "state": stairs, "original": "minecraft:oak_stairs",
+                                "leftBehind": "minecraft:air", "cause": "creeper", "tier": 1}]}, f, indent=2)
     return notes
 
 
@@ -298,6 +315,18 @@ def run(s, results, has_repair):
           any(re.search(r"\[sanctuary\] achievements: (\d+)/\1 loaded", l) for l in s.log)
           and not any("Couldn't parse data file 'sanctuary:" in l for l in s.log))
 
+    # 9. A block state the game cannot read is only logged, and the display then shows air: 26.3
+    #    renamed the keys (Name -> id) and headstones lost their slab without anything failing.
+    s.send("forceload add 70 40")
+    slab = None
+    end = time.time() + 60
+    while slab is None and time.time() < end:
+        s.drain()
+        s.send("data get entity @e[type=minecraft:block_display,tag=sanctuary_grave,limit=1] block_state")
+        slab = s.wait_for(r"has the following entity data", 3)
+    check("grave: the headstone shows its stone slab", slab and "minecraft:stone_bricks" in slab,
+          (slab or "no headstone was raised").split("]: ")[-1])
+
     s.send("execute in sanctuary:rssworld run forceload add 4000 4000 4031 4031")
     check("worldgen: gathering-world chunks generate (bedrock floor laid)",
           s.poll("execute in sanctuary:rssworld if block 4008 -64 4008 minecraft:bedrock", True, 90)
@@ -312,8 +341,12 @@ def run(s, results, has_repair):
 
 def repair_scenarios(s, check):
     # Keep the test areas loaded without a player, and make repairs quick.
-    for area in ("-16 -16 80 32", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
+    for area in ("-16 -16 80 80", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
         s.send(f"forceload add {area}")
+    # The seeded anchors need a head standing on their spot: since 0.8.16 the sweep ends an anchor
+    # whose crystal is gone from a loaded chunk. Same tick as the forceload, so no sweep gets between.
+    for x in (0, 1000):
+        s.send(f"setblock {x} -60 0 minecraft:player_head")
     for t, sec in ((0, 1), (1, 3), (2, 5), (3, 6)):
         s.send(f"sanctuary set repair.tier{t}.delaySeconds {sec}")
     s.send("sanctuary set repair.maxPerTick 256")
@@ -378,6 +411,24 @@ def repair_scenarios(s, check):
     check("outside: vanilla drops", s.test(items_near(302, 20)))
     time.sleep(10)
     check("outside: not rebuilt", all_are(s, gone, 20, "minecraft:air"), f"({len(gone)} hole(s))")
+
+    # 5b. A wind charge breaks nothing in vanilla, so nothing may vanish in a sanctuary either.
+    wall(s, 40, 60)
+    time.sleep(1)
+    for x in (40, 42, 44):
+        s.send(f"summon minecraft:wind_charge {x}.5 -58.5 57 {{Motion:[0.0,0.0,1.0]}}")
+    time.sleep(3)
+    check("repair: wind charges leave the wall standing", holes(s, 40, 60) == [])
+
+    # 5c. The seeded repair from an older Minecraft version is read and rebuilt, facing included.
+    check("repair: an entry saved on 26.2 or older is rebuilt",
+          s.poll("execute if block 70 -60 66 minecraft:oak_stairs[facing=east,half=top]", True, 20))
+
+    # 5d. A crystal that leaves the world without being broken by a player ends its sanctuary.
+    s.drain()
+    s.send("setblock 1000 -60 0 minecraft:air")
+    check("anchor: ends when its crystal is gone",
+          s.wait_for(r"Anchor at 1000,0 lost its crystal", 20) is not None)
 
 
 

@@ -1,5 +1,6 @@
 package com.k33bz.sanctuary.anchor;
 
+import com.google.gson.JsonParser;
 import com.k33bz.sanctuary.anchor.BaseRepairRules.Mode;
 import com.k33bz.sanctuary.anchor.BaseRepairRules.Outcome;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,15 @@ class BaseRepairRulesTest {
         double cNormal = BaseRepairRules.costHours(1, Mode.NORMAL, COST_H);
         double cTurbo = BaseRepairRules.costHours(1, Mode.TURBO, COST_H);
         assertTrue(cSlow < cNormal && cNormal < cTurbo);
+    }
+
+    @Test
+    void queuedDamageFollowsTheSpeedTheOwnerHasNow() {
+        long hit = 1_000_000L;
+        long normal = BaseRepairRules.dueAt(hit, 2, Mode.NORMAL, DELAY_S);
+        assertEquals(hit + 1800 * 20, normal);
+        assertEquals(hit + 180 * 20, BaseRepairRules.dueAt(hit, 2, Mode.TURBO, DELAY_S), "triple price, tenth of the wait");
+        assertTrue(BaseRepairRules.dueAt(hit, 2, Mode.SLOW, DELAY_S) > normal, "no fast repair at the slow price");
     }
 
     @Test
@@ -155,6 +165,49 @@ class BaseRepairRulesTest {
                 "minecraft:air", "minecraft:air", "minecraft:dirt", true, false, false));
     }
 
+    // --- the journal scan ---
+
+    /** Passes of {@code checks} checks and {@code budget} rebuilds until nothing restorable is left. */
+    private static int passesUntilDone(List<Boolean> restorable, int checks, int budget) {
+        int start = 0;
+        for (int pass = 1; pass <= 1000; pass++) {
+            int i = start;
+            int checksLeft = checks;
+            int budgetLeft = budget;
+            while (i < restorable.size() && checksLeft > 0 && budgetLeft > 0) {
+                checksLeft--;
+                if (restorable.get(i)) {
+                    restorable.remove(i);
+                    budgetLeft--;
+                } else {
+                    i++;
+                }
+            }
+            if (!restorable.contains(true)) {
+                return pass;
+            }
+            start = BaseRepairRules.nextScanStart(start, i, restorable.size(), checksLeft <= 0);
+        }
+        return -1;
+    }
+
+    @Test
+    void blockedEntriesDoNotHideTheOnesBehindThem() {
+        List<Boolean> queue = new java.util.ArrayList<>(java.util.Collections.nCopies(1000, false));
+        queue.addAll(java.util.Collections.nCopies(40, true));
+        int passes = passesUntilDone(queue, 256, 8);
+        assertTrue(passes > 0 && passes <= 10, "4 passes to get there, 5 to rebuild; took " + passes);
+        assertEquals(1000, queue.size(), "blocked entries are kept");
+    }
+
+    @Test
+    void theScanStartsOverAtTheEndAndStaysWhereItIsProductive() {
+        assertEquals(0, BaseRepairRules.nextScanStart(512, 700, 700, false));
+        assertEquals(0, BaseRepairRules.nextScanStart(512, 700, 700, true));
+        assertEquals(768, BaseRepairRules.nextScanStart(512, 768, 2000, true));
+        assertEquals(0, BaseRepairRules.nextScanStart(0, 9, 100, false), "a door's upper half comes back next second");
+    }
+
     // --- modes ---
 
     @Test
@@ -174,5 +227,64 @@ class BaseRepairRulesTest {
         assertTrue(BaseRepairRules.covers(0.5, 0.5, 128, 128.5, 0.5));
         assertFalse(BaseRepairRules.covers(0.5, 0.5, 128, 129.5, 0.5));
         assertFalse(BaseRepairRules.covers(0.5, 0.5, 128, 100.5, 100.5)); // corner of the square is outside
+    }
+
+    // --- daily budget: outsiders can't empty the bank ---
+
+    @Test
+    void theDailyBudgetStopsAndResets() {
+        long today = BaseRepairRules.day(100 * 24 * H);
+        assertTrue(BaseRepairRules.withinDailyCap(today, 23.5, today, 0.5, 24));
+        assertFalse(BaseRepairRules.withinDailyCap(today, 23.6, today, 0.5, 24));
+        assertTrue(BaseRepairRules.withinDailyCap(today, 24.0, today + 1, 0.5, 24), "a new day starts at zero");
+        assertTrue(BaseRepairRules.withinDailyCap(today, 9999, today, 0.5, 0), "0 = no limit");
+        assertEquals(today, BaseRepairRules.day(100 * 24 * H + 24 * H - 1));
+        assertEquals(today + 1, BaseRepairRules.day(101 * 24 * H));
+    }
+
+    @Test
+    void aBlockDearerThanTheWholeBudgetStillComesBack() {
+        assertTrue(BaseRepairRules.withinDailyCap(5, 0.0, 5, 1.5, 1.0), "alone, as the day's first");
+        assertFalse(BaseRepairRules.withinDailyCap(5, 0.2, 5, 1.5, 1.0));
+    }
+
+    /** The attack itself: a full 21x21 nether portal per cycle, on the default prices. */
+    @Test
+    void aMassRaidCostsAtMostTheBudget() {
+        double spent = 0;
+        long day = 7;
+        for (int block = 0; block < 441; block++) {
+            if (BaseRepairRules.withinDailyCap(day, spent, day, 0.5, 24)) {
+                spent += 0.5;
+            }
+        }
+        assertEquals(24.0, spent, 1e-9);
+    }
+
+    /** A torch checked once before its wall was due, then left alone for a month, still waits for the wall. */
+    @Test
+    void timeNobodyTriedDoesNotCountAsWaitingForSupport() {
+        assertEquals(1000, BaseRepairRules.unsupportedSince(0, 0, 1000));
+        assertEquals(1000, BaseRepairRules.unsupportedSince(1000, 1000, 1020), "tried every second: the clock runs");
+        long month = 30L * 24 * 72000;
+        assertEquals(1020 - 1000 + 0L, (1020 + month) - BaseRepairRules.unsupportedSince(1000, 1020, 1020 + month));
+    }
+
+    /** Repairs still queued when a server moves from 26.2 to 26.3 keep their block and its properties. */
+    @Test
+    void statesSavedBefore263AreReadUnderTheNewKeys() {
+        assertEquals(JsonParser.parseString("{id:'minecraft:oak_stairs',properties:{facing:'east',half:'top'}}"),
+                BaseRepairRules.currentStateKeys(JsonParser.parseString(
+                        "{Name:'minecraft:oak_stairs',Properties:{facing:'east',half:'top'}}")));
+        assertEquals(JsonParser.parseString("{id:'minecraft:stone'}"),
+                BaseRepairRules.currentStateKeys(JsonParser.parseString("{Name:'minecraft:stone'}")));
+    }
+
+    @Test
+    void statesSavedOn263AndLaterAreLeftAlone() {
+        for (String s : List.of("'minecraft:stone'", "{id:'minecraft:oak_stairs',properties:{facing:'east'}}")) {
+            assertEquals(JsonParser.parseString(s), BaseRepairRules.currentStateKeys(JsonParser.parseString(s)));
+        }
+        assertEquals(null, BaseRepairRules.currentStateKeys(null));
     }
 }

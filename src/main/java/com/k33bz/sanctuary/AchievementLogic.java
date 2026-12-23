@@ -80,6 +80,11 @@ public final class AchievementLogic {
         return false;
     }
 
+    /** Whether a player has been on the server long enough ({@code minMinutes} played) to be mailed rewards. */
+    public static boolean playedEnough(long playTicks, double minMinutes) {
+        return playTicks >= minMinutes * 1200.0;
+    }
+
     /** The advancement id as recorded and compared: trimmed, lower case. */
     public static String key(String advancement) {
         return advancement == null ? "" : advancement.trim().toLowerCase(Locale.ROOT);

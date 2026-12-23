@@ -6,6 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -49,11 +50,16 @@ public final class RiftStore {
     }
 
     public List<Rift> rifts = new ArrayList<>();
+    /** Overworld spots (x,y,z) where an op removed a rift: no portal lights near them again. To open one
+     *  up again, delete its entry from the file while the server is stopped. */
+    public List<int[]> closed = new ArrayList<>();
+    /** The unreadable store file could not be set aside, so nothing may be written over it. */
+    private transient boolean saveBlocked;
 
     // --- Phase-2 weekly-reset schedule state (see com.k33bz.sanctuary.rift.RiftReset) ---
     public long lastResetTick = -1;   // overworld game-time of the last completed reset (-1 = never)
     public int resetEpoch = 0;        // bumped once per completed reset; drives offline login-rescue
-    public String resetPhase = "IDLE";// crash-resume marker; non-IDLE at boot = a reset was interrupted
+    public String resetPhase = "IDLE";// crash-resume marker: IDLE, RUNNING, or CLEARING once chunks are being wiped
     public java.util.Map<String, Integer> resetSeen = new java.util.HashMap<>(); // uuid -> epoch already handled
 
     private static RiftStore instance;
@@ -121,22 +127,34 @@ public final class RiftStore {
         try {
             if (Files.exists(p)) {
                 RiftStore s = GSON.fromJson(Files.readString(p), RiftStore.class);
-                if (s != null) {
-                    if (s.rifts == null) {
-                        s.rifts = new ArrayList<>();
-                    }
-                    if (s.resetSeen == null) {
-                        s.resetSeen = new java.util.HashMap<>();
-                    }
-                    if (s.resetPhase == null) {
-                        s.resetPhase = "IDLE";
-                    }
-                    s.migrateDimensionIds();
-                    return s;
+                if (s == null) {
+                    throw new IOException("the file is empty");
                 }
+                if (s.rifts == null) {
+                    s.rifts = new ArrayList<>();
+                }
+                if (s.closed == null) {
+                    s.closed = new ArrayList<>();
+                }
+                if (s.resetSeen == null) {
+                    s.resetSeen = new java.util.HashMap<>();
+                }
+                if (s.resetPhase == null) {
+                    s.resetPhase = "IDLE";
+                }
+                s.migrateDimensionIds();
+                return s;
             }
         } catch (Exception e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load rifts; starting empty", e);
+            Path kept = StoreIO.quarantine(p);
+            RiftStore s = new RiftStore();
+            s.saveBlocked = kept == null;
+            s.resetEpoch = 1; // the record of who missed a reset is gone too: rescue each such login once
+            Sanctuary.LOGGER.error("[sanctuary] {} could not be read: ALL RIFT LINKS ARE LOST until it is"
+                    + " repaired and put back while the server is stopped. {}", p,
+                    kept != null ? "It was kept as " + kept
+                            : "It could not be renamed, so it stays in place and no rift is saved", e);
+            return s;
         }
         return new RiftStore();
     }
@@ -173,8 +191,11 @@ public final class RiftStore {
     }
 
     public void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(this));
+            StoreIO.writeAtomic(path(), GSON.toJson(this));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save rifts", e);
         }

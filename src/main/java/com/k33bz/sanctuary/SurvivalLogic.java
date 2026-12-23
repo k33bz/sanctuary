@@ -39,6 +39,25 @@ public final class SurvivalLogic {
         return Math.max(minLevels, cost);
     }
 
+    /**
+     * XP points a player really holds, from level and bar. Vanilla's {@code totalExperience} does not
+     * follow level changes (enchanting, retention, tolls), so it cannot be used to price anything.
+     */
+    public static long heldXpPoints(int level, float progress) {
+        double l = Math.max(0, level);
+        double next = l >= 30 ? 9 * l - 158 : l >= 15 ? 5 * l - 38 : 2 * l + 7;
+        double whole;
+        if (l <= 16) {
+            whole = l * l + 6 * l;
+        } else if (l <= 31) {
+            whole = 2.5 * l * l - 40.5 * l + 360;
+        } else {
+            whole = 4.5 * l * l - 162.5 * l + 2220;
+        }
+        // The bar is a float: 12 of 17 points can read as 11.9999.
+        return (long) (whole + Math.floor(Math.max(0.0f, progress) * next + 0.01));
+    }
+
     // --- System 5: leveling-driven survivability (armor / bonus hearts / XP shield) ---
 
     /** Number of milestones at or below the given level. {@code milestones} must be ascending. */
@@ -156,6 +175,15 @@ public final class SurvivalLogic {
     }
 
     /**
+     * Multiplier for a scaled mob's arrows, fireballs and blasts, which never read its attack
+     * attribute: {@code factor} scales only the bonus part of the melee multiplier it spawned with
+     * (1 = same as melee, 0 = vanilla).
+     */
+    public static double indirectDamageMultiplier(double damageMult, double factor) {
+        return 1.0 + Math.max(0.0, damageMult - 1.0) * Math.max(0.0, factor);
+    }
+
+    /**
      * Exact inverse of the damage curve (below the cap): recover blocks-beyond-safe from a mob's
      * baked damage bonus ({@code = damageMultiplier - 1}). Used to un-scale XP on sanctuary revert
      * and to derive rabid-animal damage, so it must mirror {@link #mobPowerMultiplier} exactly.
@@ -241,6 +269,20 @@ public final class SurvivalLogic {
      */
     public static double decayedEscalation(double escalation, double minutesPlayed, double decayPerTenMinutes) {
         return Math.max(0.0, escalation - Math.max(0.0, minutesPlayed) / 10.0 * Math.max(0.0, decayPerTenMinutes));
+    }
+
+    /** Block columns {dx, dz} within {@code radius} of a point, nearest first (the point itself leads). */
+    public static int[][] columnsWithin(int radius) {
+        java.util.List<int[]> columns = new java.util.ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                if (dx * dx + dz * dz <= radius * radius) {
+                    columns.add(new int[] {dx, dz});
+                }
+            }
+        }
+        columns.sort(java.util.Comparator.comparingInt(c -> c[0] * c[0] + c[1] * c[1]));
+        return columns.toArray(new int[0][]);
     }
 
     /** Threat tier 0–4 from a damage-modifier bonus (= damageMultiplier − 1), for names/particles. */

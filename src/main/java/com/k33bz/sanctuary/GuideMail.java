@@ -61,6 +61,9 @@ public final class GuideMail {
             try {
                 if (Files.exists(path())) {
                     state = GSON.fromJson(Files.readString(path()), Sent.class);
+                    if (state == null) {
+                        throw new java.io.IOException("the file is empty");
+                    }
                 }
             } catch (Exception e) {
                 // An empty record here would re-mail every player, so stop sending instead.

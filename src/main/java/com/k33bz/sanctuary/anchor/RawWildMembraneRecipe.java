@@ -32,16 +32,17 @@ public final class RawWildMembraneRecipe extends CustomRecipe {
         int essence = 0;
         int membrane = 0;
         int sponge = 0;
+        // Slots, not stack sizes: a craft takes one item from each slot, however full it is.
         for (ItemStack stack : input.items()) {
             if (stack.isEmpty()) {
                 continue;
             }
             if (WildEssence.isWildEssence(stack)) {
-                essence += stack.getCount();
+                essence++;
             } else if (stack.is(Items.PHANTOM_MEMBRANE)) {
-                membrane += stack.getCount();
+                membrane++;
             } else if (stack.is(Items.SPONGE) || stack.is(Items.WET_SPONGE)) {
-                sponge += stack.getCount();
+                sponge++;
             } else {
                 return false; // any foreign item (incl. a plain/mob player head) disqualifies
             }

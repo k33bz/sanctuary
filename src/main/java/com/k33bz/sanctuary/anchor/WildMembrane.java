@@ -84,11 +84,16 @@ public final class WildMembrane {
         stack.set(DataComponents.LORE, new ItemLore(List.of(
                 Component.literal("Fleshy and untempered.").withStyle(ChatFormatting.GRAY),
                 Component.literal("Temper it in a cauldron of lava.").withStyle(ChatFormatting.DARK_GRAY))));
+        fireproof(stack);
+        return stack;
+    }
+
+    /** Make this stack survive lava as a dropped item (no-op until the registry cache is primed). */
+    static void fireproof(ItemStack stack) {
         DamageResistant fr = fireResistance;
         if (fr != null) {
             stack.set(DataComponents.DAMAGE_RESISTANT, fr);
         }
-        return stack;
     }
 
     /** Build one (tempered) Wild Membrane item. */

@@ -28,7 +28,9 @@ Known 26.2→26.3 deltas: `ServerPlayer.drop(stack, bool)` gained a `Prediction`
 `Feature` interface (hook `PlacedFeature.place`, type id via `FEATURE_TYPE.getKey(feature.codec())`);
 `EnderMan` → `Enderman`; `FarmlandBlock.turnToDirt` → instance `turnToBaseBlock`;
 `ChunkGenerator.tryGenerateStructure` lost `SectionPos` and gained `Climate.Sampler`;
-`VanillaRegistries.createLookup()` → `createReloadableLookup(createWorldLookup())`.
+`VanillaRegistries.createLookup()` → `createReloadableLookup(createWorldLookup())`;
+a block state in NBT/JSON uses `id`/`properties` instead of `Name`/`Properties` (a wrong key only logs
+"Serialization errors" and gives air).
 
 **Parity does NOT extend to `data/sanctuary/worldgen/`.** Those files are namespaced copies of
 vanilla worldgen, and vanilla worldgen types are version-specific, so the two lines must diverge

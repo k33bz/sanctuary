@@ -12,11 +12,8 @@ import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
 import com.k33bz.sanctuary.anchor.AnchorState;
 
-import java.util.ArrayDeque;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * The graveyard consecration ritual — survival's answer to /sanctuarygraveyard. Inside your own
@@ -25,7 +22,7 @@ import java.util.Set;
  * middle block. The ritual consumes the iron and the skull, and the Gravekeeper rises in its
  * place — a still cleric standing vigil over the graves. One graveyard per sanctuary, bound to the
  * anchor's owner. The pen must enclose at least {@code graveyardMinSize}² walkable blocks per side
- * and at most {@code graveyardMaxSize}² overall.
+ * and at most {@code graveyardMaxSize}², measured inside the fence.
  */
 public final class GraveyardRitual {
     private GraveyardRitual() {
@@ -64,21 +61,15 @@ public final class GraveyardRitual {
             fail(player, "The Gravekeeper only serves consecrated ground — build inside a sanctuary.");
             return;
         }
-        String anchorId = "config";
-        String anchorOwner = null;
-        double bestSq = Double.MAX_VALUE;
-        for (AnchorState.PlacedAnchor a : AnchorState.get().anchors) {
-            double dx = a.x - player.getX(), dz = a.z - player.getZ();
-            if (dx * dx + dz * dz < bestSq) {
-                bestSq = dx * dx + dz * dz;
-                anchorId = a.id != null ? a.id : "legacy";
-                anchorOwner = a.ownerId;
-            }
-        }
-        if (anchorOwner != null && !anchorOwner.equals(player.getUUID().toString()) && !player.isCreative()) {
-            fail(player, "Only this sanctuary's owner may consecrate its graveyard.");
+        // A yard's ground can never be broken or built on again, so a survival player may only lay
+        // one on ground that is theirs: inside a LIVE sanctuary they own. The nearest anchor at any
+        // distance used to be enough, which let anyone wall off spawn or a neighbour's base.
+        AnchorState.PlacedAnchor host = hostAnchor(skullPos, player);
+        if (host == null && !player.isCreative()) {
+            fail(player, "Only a sanctuary's owner may consecrate a graveyard, inside their own living sanctuary.");
             return;
         }
+        String anchorId = host == null ? "config" : host.id != null ? host.id : "legacy";
         String fAnchor = anchorId;
         Graves.Yard existing = Graves.store().yards.stream()
                 .filter(y -> Objects.equals(y.anchorId, fAnchor)).findFirst().orElse(null);
@@ -101,6 +92,19 @@ public final class GraveyardRitual {
             return;
         }
         int minX = scan.minX(), maxX = scan.maxX(), minZ = scan.minZ(), maxZ = scan.maxZ();
+        if (!player.isCreative()) {
+            if (!GraveyardBounds.insideRadius(new GraveyardBounds.Rect(minX, maxX, minZ, maxZ),
+                    host.x, host.z, host.radius)) {
+                fail(player, "The whole pen must lie inside your sanctuary.");
+                return;
+            }
+            if (cfg.flanIntegration && com.k33bz.sanctuary.anchor.FlanIntegration.available()
+                    && !com.k33bz.sanctuary.anchor.FlanIntegration.canBuildAll(
+                            level, player, minX, maxX, minZ, maxZ, skullPos.getY())) {
+                fail(player, "Part of this pen is on land claimed by someone else.");
+                return;
+            }
+        }
         int spanX = scan.spanX();
         int spanZ = scan.spanZ();
 
@@ -111,10 +115,10 @@ public final class GraveyardRitual {
         // consecrated ground and any keeper-held graves carry over (same anchorId, still claimable).
         if (existing != null && existing.auto) {
             spendEffigy(level, skullPos, body, armA, armB, legs);
-            // Remove the old default keeper standing beside the anchor.
-            Graves.run(level, "kill @e[type=minecraft:villager,tag=" + Gravekeeper.KEEPER_TAG
-                    + ",x=" + existing.x + ",y=" + existing.y + ",z=" + existing.z + ",distance=..6]");
+            // Remove the old default keeper drifting around the anchor.
+            Gravekeeper.retireKeeper(level.getServer(), existing);
             existing.auto = false;
+            existing.byRitual = true;
             existing.owner = player.getUUID().toString();
             existing.x = (minX + maxX) / 2;
             existing.z = (minZ + maxZ) / 2;
@@ -130,6 +134,7 @@ public final class GraveyardRitual {
                             "The wandering keeper settles into %dx%d of newly consecrated ground.",
                             spanX, spanZ))
                     .withStyle(ChatFormatting.GOLD));
+            com.k33bz.sanctuary.Achievements.grant(player, "hallowed_ground");
             return;
         }
 
@@ -156,7 +161,9 @@ public final class GraveyardRitual {
             }
             // Spend the effigy, then resize the yard in place and re-layout its graves.
             spendEffigy(level, skullPos, body, armA, armB, legs);
+            Gravekeeper.retireKeeper(level.getServer(), existing);
             existing.x = (minX + maxX) / 2;
+            existing.y = legs.getY();
             existing.z = (minZ + maxZ) / 2;
             existing.radius = newRadius;
             existing.bMinX = minX;
@@ -179,6 +186,7 @@ public final class GraveyardRitual {
         Graves.Yard yard = new Graves.Yard();
         yard.anchorId = anchorId;
         yard.owner = player.getUUID().toString();
+        yard.byRitual = true;
         yard.dim = level.dimension().identifier().toString();
         yard.x = (minX + maxX) / 2;
         yard.y = legs.getY();
@@ -196,6 +204,27 @@ public final class GraveyardRitual {
                         spanX, spanZ))
                 .withStyle(ChatFormatting.GOLD));
         com.k33bz.sanctuary.Achievements.grant(player, "hallowed_ground");
+    }
+
+    /**
+     * The anchor this yard would belong to. Creative (admin): the nearest placed anchor, whoever owns
+     * it. Survival: the nearest ACTIVE anchor the player owns whose radius covers the effigy, or null.
+     */
+    private static AnchorState.PlacedAnchor hostAnchor(BlockPos at, ServerPlayer player) {
+        AnchorState.PlacedAnchor best = null;
+        double bestSq = Double.MAX_VALUE;
+        for (AnchorState.PlacedAnchor a : AnchorState.get().anchors) {
+            double dx = a.x - (at.getX() + 0.5), dz = a.z - (at.getZ() + 0.5);
+            double sq = dx * dx + dz * dz;
+            boolean eligible = player.isCreative()
+                    || (player.getUUID().toString().equals(a.ownerId) && a.isActive(AnchorState.NOW)
+                            && sq <= a.radius * a.radius);
+            if (eligible && sq < bestSq) {
+                bestSq = sq;
+                best = a;
+            }
+        }
+        return best;
     }
 
     /** Outcome of flooding a pen: fence-tight bounds, or the reason it can't be a graveyard. */
@@ -224,43 +253,20 @@ public final class GraveyardRitual {
      */
     public static PenScan scanPen(ServerLevel level, BlockPos origin, SanctuaryConfig cfg) {
         int max = Math.max(9, cfg.graveyardMaxSize);
-        int half = max / 2 + 1;
-        Set<Long> visited = new HashSet<>();
-        ArrayDeque<long[]> queue = new ArrayDeque<>();
-        queue.add(new long[]{origin.getX(), origin.getZ()});
-        visited.add(key(origin.getX(), origin.getZ()));
-        int minX = origin.getX(), maxX = origin.getX(), minZ = origin.getZ(), maxZ = origin.getZ();
-        while (!queue.isEmpty()) {
-            long[] cell = queue.poll();
-            int x = (int) cell[0], z = (int) cell[1];
-            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                int nx = x + d[0], nz = z + d[1];
-                if (Math.abs(nx - origin.getX()) > half || Math.abs(nz - origin.getZ()) > half
-                        || visited.size() > max * max) {
-                    return PenScan.failure(String.format(Locale.ROOT,
-                            "The pen is open or too vast — fence it with a gate, at most %dx%d.", max, max));
-                }
-                if (!visited.add(key(nx, nz))) {
-                    continue;
-                }
-                if (isBoundary(level, nx, origin.getY(), nz)) {
-                    continue; // the fence holds
-                }
-                minX = Math.min(minX, nx);
-                maxX = Math.max(maxX, nx);
-                minZ = Math.min(minZ, nz);
-                maxZ = Math.max(maxZ, nz);
-                queue.add(new long[]{nx, nz});
-            }
+        GraveyardBounds.Rect pen = GraveyardBounds.flood(origin.getX(), origin.getZ(), max,
+                (x, z) -> isBoundary(level, x, origin.getY(), z));
+        if (pen == null) {
+            return PenScan.failure(String.format(Locale.ROOT,
+                    "The pen is open or too vast — fence it with a gate, at most %dx%d.", max, max));
         }
-        int spanX = maxX - minX + 1;
-        int spanZ = maxZ - minZ + 1;
+        int spanX = pen.maxX() - pen.minX() + 1;
+        int spanZ = pen.maxZ() - pen.minZ() + 1;
         int min = Math.max(3, cfg.graveyardMinSize);
         if (spanX < min || spanZ < min) {
             return PenScan.failure(String.format(Locale.ROOT,
                     "The pen is too small — the Gravekeeper needs at least %dx%d inside the fence.", min, min));
         }
-        return new PenScan(true, null, minX, maxX, minZ, maxZ);
+        return new PenScan(true, null, pen.minX(), pen.maxX(), pen.minZ(), pen.maxZ());
     }
 
     /** Consume the effigy blocks with a poof + sound. */
@@ -286,10 +292,6 @@ public final class GraveyardRitual {
             }
         }
         return false;
-    }
-
-    private static long key(int x, int z) {
-        return ((long) x << 32) | (z & 0xffffffffL);
     }
 
     private static void fail(ServerPlayer player, String message) {

@@ -43,6 +43,190 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.17.0
+
+**The medium and low findings of the 2026-12-23 audit.** Vanilla clients.
+
+**Before you update:**
+
+- **Bedrock players through Floodgate need a setting.** Names that are not 1-16 letters, digits or `_`
+  are now refused at login. Add your prefix to `config/sanctuary_login_guard.json`, e.g.
+  `"allowedNamePrefixes": ["."]` (read again at the next login).
+- **Ranged mobs hit harder.** Arrows, fireballs, potions, fangs and creeper blasts now carry the same
+  distance bonus as melee, as the docs always said. A skeleton arrow about 1,200 blocks out does about
+  twice what it did. `/sanctuary set mobscaling.indirectDamageFactor 0` restores the old behaviour, `0.5`
+  gives half the bonus.
+
+New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (24),
+`achievementMinPlayMinutes` (30); in the login guard file `rejectUnsafeNames` (true) and
+`allowedNamePrefixes` (empty).
+
+**Minecraft 26.2 and later only**
+
+- **Beds are left alone again.** Minecraft 26.2 took the block entity away from beds, and the mod told
+  "never touch this block" by exactly that. A mob breaking one half got it rebuilt as half a bed, with
+  the bed item on the ground as well when the foot went first, and a graveyard plot could be laid over a
+  bed. Base repair, the door-frame smashers and the graveyard now check for beds themselves.
+- **Empty buckets scoop in a graveyard without a refusal.** The game now runs the pouring step for an
+  empty bucket too, so "You cannot pour that" showed up although the scoop worked.
+- **Headstones show their stone slab again (26.3 and later).** Minecraft 26.3 renamed the keys of a stored
+  block state (`Name` is now `id`), and the headstone still used the old one. The game logs that and shows
+  air, so only the head and the label were left. A grave from before this update gets its slab back the
+  next time its headstone is redrawn, for instance when the epitaph ages. The server test now checks it.
+- **Repairs still waiting when you upgrade from 26.2 or older are done (26.3 and later).** The repair
+  journal stores block states under the same renamed keys. Entries from before the upgrade had no readable
+  block, so the first pass threw them away and the holes stayed. They are now converted when the journal
+  is loaded.
+
+**Death and respawn**
+
+- **Respawn offers are tied to their dimension.** "Return to bed", "Resurrect" and "Wake at" moved the
+  player inside whatever dimension they stood in, so walking into the Nether first made a cheap shortcut.
+  Respawning outside a scaling dimension is now plain vanilla: anchor coordinates mean nothing there.
+- **Respawn immunity ends when you use it.** It lasted about two minutes even with the dialog closed. It
+  now ends on the first attack, or with a 3 s grace on moving more than 5 blocks. (During the respawn
+  event the connection still holds the dead player, so the new body is moved as well; otherwise its
+  distance was measured from the bed and the immunity ended after a second.)
+- **Paid options check the landing first.** They charged and could then drop the player on lava or open
+  water, or in a cave when the chunk was not loaded. No safe footing within 4 blocks means no charge.
+- **The lethal save ignores the void and `/kill`.** It burned every level, and the share soul retention
+  keeps, just before the same death. Retention no longer overwrites levels that vanilla keeps anyway.
+- **The death toll clears when the milestone is reached**, not only if it is still held at the next death.
+- **XP is counted from level and progress.** Vanilla's `totalExperience` does not follow level changes, so
+  players with levels could not bottle or heal, and players with none could do both for free.
+- **Bonus hearts survive a relog.** The modifier is saved with the player; health above 20 was cut before.
+
+**Graves and graveyards**
+
+- **Loot is never deleted to make room.** The 9th unclaimed grave of a player, and the server-wide cap,
+  deleted graves with items in them. The oldest now moves into the nearest Gravekeeper's hold; only looted
+  stones are dropped. Estates of one player in the same hold are joined (up to 200 stacks each), so
+  repeated deaths do not fill the store or the dialog.
+- **A hard kill no longer loses or duplicates an inventory.** The grave file was written within a second,
+  the player file every few minutes. Death, claim and rob now write both, the receiving side first.
+- **Items the server cannot read stay in the grave** instead of vanishing on claim. Curse of Vanishing
+  destroys its item again. Grave ids are random, so two deaths in one tick no longer share one.
+- **Wild graves are the owner's until they are public.** They could be dug up from 24 h although 48 h were
+  promised. A looted wild grave no longer locks its blocks for two weeks.
+- **Graveyard plots go only on free ground.** They were laid over chests and even the crystal.
+- **A graveyard ends 24 real hours after its sanctuary** (`graveyardOrphanHours`, 0 = never); one crystal
+  could leave any number of locked, mob-free yards behind. Loot goes to the nearest other keeper, and a
+  new anchor of the same owner that covers the pen takes the yard over. Only yards raised by ritual from
+  this version on are ever given up; admin yards and existing ones stay.
+- **Nothing can be poured or placed on a grave.** Buckets bypassed the yard protection, and a block put
+  where a grave's flower had stood became unbreakable.
+- **Summoning a grave works at a distance.** The keeper took the fee and delivered nothing when the
+  grave's chunk was not loaded. It is loaded for the flight now, and any failure, restart or logout during
+  a flight delivers the grave or gives the fee back.
+- **The Gravekeeper stays put.** Boats, minecarts and portals could carry him off, and another unkillable
+  one was raised. Off-hand clicks from modified clients no longer reach his trades.
+- **Search is private.** `/sanctuarygrave search` showed every grave's position and contents to anyone. It
+  now does so only for your own and for public graves, 20 lines at most.
+- Pens up to 81x81 inside the fence are accepted with the effigy anywhere in them, enlarging a yard takes
+  its new floor height, moved graves restore the ground they leave, and upgrading the default keeper's
+  yard grants "Hallowed Ground". Graves saved under an old gathering-world id are moved to the new one.
+- A headstone far from where its grave now lies (left behind by a move) can no longer be used to claim it.
+- **Headstones no longer double.** Entities load a little after their chunk. A label redrawn in between, or a
+  grave drifting to its graveyard, missed the old stone and put up a second one. Both now wait. Claiming the
+  grave clears a pair that already stands in one place.
+
+**Anchors and base repair**
+
+- **Re-placing a crystal does not refuel it.** Every break and place gave a fresh 24 h and revived a
+  dormant sanctuary without an egg. The fuel left is noted for the owner's next crystal
+  (`leftoverFuel`). An anchor that lost its crystal before this update leaves no note.
+- **The record follows the crystal's height.** Up to 0.8.15 a column was one anchor, so a crystal moved
+  up or down (creative, WorldEdit) kept its old recorded height; 0.8.16.0 would have ended it. The label
+  and shell are only cleared once the chunk's entities are loaded, so none stays behind.
+- **Villager harvests are not mob damage**, so farms inside a sanctuary give crops again. Doors broken by
+  zombies are rebuilt without also dropping an item.
+- **Blocks that hang on others wait for them.** A torch or the upper half of a door was dropped from the
+  journal when its base had not been visited for a week; time nobody tried no longer counts.
+- Queued repairs follow the repair speed chosen now, and at most 256 of them are checked per second.
+- Crystal recipes count slots, not stack sizes. A Raw Wild Membrane can no longer be placed (it lost its
+  fire resistance and burned). Fuel put into the menu of a broken anchor is refused, not lost. With
+  `anchorUpkeepEnabled=false` existing anchors really are eternal. Spinning shells no longer stack up.
+
+**Gathering world**
+
+- **Rifts can be removed:** `/sanctuaryrift remove` (op) closes the nearest rift within 8 blocks and its
+  far end for good. None opens in someone else's Flan claim or dormant sanctuary any more.
+- **Resets finish and are safe to be caught in.** Ender pearls kept the world loaded, so the reset evicted
+  everyone again and again. The way out stays open during the warning, evacuated players land beside the
+  rift, a partly completed reset counts as one, and a first login is not mistaken for a missed reset.
+- Withers cannot be started there (the skulls were used up for nothing), and slimes, ghasts, phantoms and
+  shulkers are refused like every other hostile.
+
+**Mobs and events**
+
+- **Rabies is rolled once per animal**, not on every chunk load, which turned whole herds in the end.
+- Scaled mobs keep their XP across a restart, titles no longer stack ("Nightmare Nightmare Slime"), and
+  names given by players are left alone. Only chicks hatched from a Feral Egg get its bloodline, and brown
+  and blue eggs count. Hunt zombies stop breaking doors after their night. The Hunt no longer searches the
+  whole world for mobs, and the Meteor Shower no longer promises loot it does not have.
+
+**Files and settings**
+
+- **A typo no longer wipes a file.** An unreadable `sanctuary.json` was replaced with defaults, and
+  `reload` reported success. `reload` now says what is wrong and changes nothing; at boot the file is kept
+  as `.corrupt-<time>`. The data files are handled the same way (exceptions in `docs/SERVER-GUIDE.md`),
+  and all of them are written atomically.
+- **Names like `@a` are refused** on offline-mode servers: night-event commands then hit everyone.
+- **Achievement parcels wait for 30 minutes of play**, or throwaway names could farm them.
+- The kill ledger and the door registry are written at most once a minute instead of on every change.
+- A `v*` tag now reaches Modrinth: GitHub starts no workflow for a release made with the built-in token,
+  so `release.yml` starts `publish.yml` itself.
+
+## 0.8.16.0
+
+**Exploit and crash fixes from the 2026-12-23 audit (critical and high).** Vanilla clients, no config
+changes needed.
+
+- **An anchor is one block, not a column.** Anchors were matched by X and Z only, so breaking any mob
+  head or beacon at the same X/Z in the Nether, the End, the gathering world or at another height
+  unregistered someone else's sanctuary, eternal ones included. Lookups now need the scaling dimension
+  and the exact height (`AnchorRules.isAnchorBlock`). Feeding, renaming and repair settings use the same
+  dimension and measure the distance in 3D.
+- **No more free dragon eggs.** Breaking a beacon in a crystal's column paid out the "legacy beacon
+  anchor" egg every time. Only an ownerless pre-crystal anchor pays it now.
+- **A crystal that leaves the world ends its sanctuary.** Water, pistons and blasts pop a head off
+  without a block-break event, which left a sanctuary running with no block while the crystal was free
+  to found another. The 5-second sweep now checks the block (only where the chunk is loaded), and
+  placing anything on an anchor's spot ends the leftover at once. `AnchorUpkeep.dissolve` is the single
+  way an anchor ends. **On the first start this also ends sanctuaries that already lost their crystal**
+  this way, once their chunk loads (logged as "lost its crystal"). Sweep state is keyed by anchor id, so a crystal re-placed on the same block gets
+  its Flan claim and shell back right away.
+- **One bad character no longer stops all anchor saves.** Names were cut at 24 chars, which could split
+  an emoji; `Files.writeString` then refused the whole file, for everyone, until the restart rolled fuel
+  and new anchors back. Names are cut on whole characters, and `StoreIO.writeAtomic` writes a `?` for
+  anything unencodable and never leaves a half-written file.
+- **Totems of Undying work.** The lethal save and the grave ran before vanilla looked at the player's
+  hands, so levels were spent or the totem was buried. Both now step aside when a held totem will fire,
+  as `docs/MECHANICS.md` always said.
+- **Server crash fixed.** An old grave drifting into a full graveyard removed a looted stone from the
+  list the sweep was walking (`ConcurrentModificationException`). It walks a copy now.
+- **Headstones rise where the player died.** Console commands run in the overworld, so Nether, End and
+  gathering-world graves got their headstone and hitbox in the overworld at the same coordinates, where
+  others could open them after 48 hours. On the first start old strays are flagged and cleared once
+  their chunk loads (right-clicking one removes it too), and the real headstone goes up at the grave. A
+  gathering-world reset re-raises headstones in cleared chunks.
+- **One Gravekeeper per yard, however large.** The search box was fixed at 24 blocks while the keeper
+  patrols the whole pen, so in pens over about 55 wide he was "lost" and another invulnerable one was
+  raised every pass. The box follows the fence (`KeeperReach`); extras are removed on the next pass.
+  Keeper dialogs measure to the fence and use the nearest yard.
+- **Wind charges and Wind Burst no longer delete blocks** in active sanctuaries. Base repair only acts on
+  explosions that break blocks.
+- **Repairs can't empty a fuel bank.** Unbreakable blocks (nether portals: top price, but any TNT
+  removes them) are never journaled, and one anchor spends at most `baseRepairDailyFuelHours` (new, 24)
+  on repairs per day (`/sanctuary set repair.dailyFuelHours`).
+- **Graveyards only on your own ground.** The ritual accepted the nearest anchor at any distance, so an
+  anchor owner could wall off spawn or a neighbour's base for good. In survival the whole pen must lie
+  inside the player's own active sanctuary and on no one else's Flan claim. Creative is unchanged.
+- **Anchor claims keep their size.** Co-Owner includes Flan's `edit_claim`, which on an admin claim
+  means free, unlimited `/flan expand`. The mod now answers no to that permission inside anchor claims
+  through Flan's own check event. Trusting friends still works; admins can still resize. A claim that
+  was already expanded keeps its size until its anchor goes dormant or is broken.
+
 ## 0.8.14.0
 
 **Achievements, with rewards by mail.** Sanctuary now ships its own advancement tab ("Sanctuary") and

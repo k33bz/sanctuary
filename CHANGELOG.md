@@ -133,6 +133,8 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
 - **Resets finish and are safe to be caught in.** Ender pearls kept the world loaded, so the reset evicted
   everyone again and again. The way out stays open during the warning, evacuated players land beside the
   rift, a partly completed reset counts as one, and a first login is not mistaken for a missed reset.
+- **A re-seed gives graves their headstone back.** The items were kept, but the stone was deleted with the
+  old world and not raised again. It now goes up at the same coordinates in the new terrain.
 - Withers cannot be started there (the skulls were used up for nothing), and slimes, ghasts, phantoms and
   shulkers are refused like every other hostile.
 

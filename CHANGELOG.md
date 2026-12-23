@@ -236,6 +236,8 @@ ore they had already mapped.
   stays pending for the next start.
 - The live reset (`/sanctuaryrift reset`, `riftResetEnabled`) is unchanged: it keeps the seed and the
   pads around rifts. A re-seed is the heavier tool: nothing in the gathering world survives it.
+- On Minecraft 26.4.1 `reseed <seed>` uses the game's own long argument: the server refuses brigadier's
+  at command registration and would not start.
 
 ## 0.8.14.0
 

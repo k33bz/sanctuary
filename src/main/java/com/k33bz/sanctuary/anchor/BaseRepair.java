@@ -530,6 +530,9 @@ public final class BaseRepair {
                         s.entries = new ArrayList<>();
                     }
                     s.entries.removeIf(e -> e == null || e.state == null || e.anchorId == null);
+                    for (Entry e : s.entries) {
+                        e.state = BaseRepairRules.currentStateKeys(e.state);
+                    }
                     return s;
                 }
                 throw new IOException("the file is empty");

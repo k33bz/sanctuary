@@ -1,5 +1,8 @@
 package com.k33bz.sanctuary.anchor;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -21,6 +24,23 @@ public final class BaseRepairRules {
 
     /** Game ticks per real second. */
     public static final long TICKS_PER_SECOND = 20L;
+
+    /**
+     * A journaled block state under the key names 26.3 and later read. 26.2 and older wrote
+     * {@code Name}/{@code Properties}; left as is, such an entry has no block and is dropped unrepaired.
+     */
+    public static JsonElement currentStateKeys(JsonElement state) {
+        if (state == null || !state.isJsonObject() || !state.getAsJsonObject().has("Name")) {
+            return state;
+        }
+        JsonObject old = state.getAsJsonObject();
+        JsonObject now = new JsonObject();
+        now.add("id", old.get("Name"));
+        if (old.has("Properties")) {
+            now.add("properties", old.get("Properties"));
+        }
+        return now;
+    }
 
     /**
      * Owner-selectable repair speed. {@code delayScale} multiplies the per-tier wait,

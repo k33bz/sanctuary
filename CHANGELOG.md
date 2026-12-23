@@ -52,6 +52,10 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
   block state (`Name` is now `id`), and the headstone still used the old one. The game logs that and shows
   air, so only the head and the label were left. A grave from before this update gets its slab back the
   next time its headstone is redrawn, for instance when the epitaph ages. The server test now checks it.
+- **Repairs still waiting when you upgrade from 26.2 or older are done (26.3 and later).** The repair
+  journal stores block states under the same renamed keys. Entries from before the upgrade had no readable
+  block, so the first pass threw them away and the holes stayed. They are now converted when the journal
+  is loaded.
 
 **Death and respawn**
 

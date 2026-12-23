@@ -1,5 +1,6 @@
 package com.k33bz.sanctuary.anchor;
 
+import com.google.gson.JsonParser;
 import com.k33bz.sanctuary.anchor.BaseRepairRules.Mode;
 import com.k33bz.sanctuary.anchor.BaseRepairRules.Outcome;
 import org.junit.jupiter.api.Test;
@@ -267,5 +268,23 @@ class BaseRepairRulesTest {
         assertEquals(1000, BaseRepairRules.unsupportedSince(1000, 1000, 1020), "tried every second: the clock runs");
         long month = 30L * 24 * 72000;
         assertEquals(1020 - 1000 + 0L, (1020 + month) - BaseRepairRules.unsupportedSince(1000, 1020, 1020 + month));
+    }
+
+    /** Repairs still queued when a server moves from 26.2 to 26.3 keep their block and its properties. */
+    @Test
+    void statesSavedBefore263AreReadUnderTheNewKeys() {
+        assertEquals(JsonParser.parseString("{id:'minecraft:oak_stairs',properties:{facing:'east',half:'top'}}"),
+                BaseRepairRules.currentStateKeys(JsonParser.parseString(
+                        "{Name:'minecraft:oak_stairs',Properties:{facing:'east',half:'top'}}")));
+        assertEquals(JsonParser.parseString("{id:'minecraft:stone'}"),
+                BaseRepairRules.currentStateKeys(JsonParser.parseString("{Name:'minecraft:stone'}")));
+    }
+
+    @Test
+    void statesSavedOn263AndLaterAreLeftAlone() {
+        for (String s : List.of("'minecraft:stone'", "{id:'minecraft:oak_stairs',properties:{facing:'east'}}")) {
+            assertEquals(JsonParser.parseString(s), BaseRepairRules.currentStateKeys(JsonParser.parseString(s)));
+        }
+        assertEquals(null, BaseRepairRules.currentStateKeys(null));
     }
 }

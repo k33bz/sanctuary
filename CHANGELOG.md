@@ -61,6 +61,15 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
 `achievementMinPlayMinutes` (30); in the login guard file `rejectUnsafeNames` (true) and
 `allowedNamePrefixes` (empty).
 
+**Minecraft 26.2 and later only**
+
+- **Beds are left alone again.** Minecraft 26.2 took the block entity away from beds, and the mod told
+  "never touch this block" by exactly that. A mob breaking one half got it rebuilt as half a bed, with
+  the bed item on the ground as well when the foot went first, and a graveyard plot could be laid over a
+  bed. Base repair, the door-frame smashers and the graveyard now check for beds themselves.
+- **Empty buckets scoop in a graveyard without a refusal.** The game now runs the pouring step for an
+  empty bucket too, so "You cannot pour that" showed up although the scoop worked.
+
 **Death and respawn**
 
 - **Respawn offers are tied to their dimension.** "Return to bed", "Resurrect" and "Wake at" moved the

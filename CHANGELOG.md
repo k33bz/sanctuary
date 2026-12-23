@@ -154,6 +154,8 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
 - **Resets finish and are safe to be caught in.** Ender pearls kept the world loaded, so the reset evicted
   everyone again and again. The way out stays open during the warning, evacuated players land beside the
   rift, a partly completed reset counts as one, and a first login is not mistaken for a missed reset.
+- **A re-seed gives graves their headstone back.** The items were kept, but the stone was deleted with the
+  old world and not raised again. It now goes up at the same coordinates in the new terrain.
 - Withers cannot be started there (the skulls were used up for nothing), and slimes, ghasts, phantoms and
   shulkers are refused like every other hostile.
 
@@ -226,6 +228,35 @@ changes needed.
   means free, unlimited `/flan expand`. The mod now answers no to that permission inside anchor claims
   through Flan's own check event. Trusting friends still works; admins can still resize. A claim that
   was already expanded keeps its size until its anchor goes dormant or is broken.
+
+## 0.8.15.0
+
+**The gathering world can have its own seed, and a re-seed remakes it as a different world.** Until now
+`sanctuary:rssworld` was a second copy of the overworld's terrain: a datapack dimension has no seed of its
+own, so `ServerLevel.getSeed()` answered with the one world seed and both dimensions generated the same
+land (minus the suppressed structures). Every reset therefore handed players the same caves and the same
+ore they had already mapped.
+
+- **A stored rift seed.** `config/sanctuary_rifts.json` gains `seed` (0 = follow the world seed, the old
+  behaviour). `ServerLevelSeedMixin` answers `getSeed()` with it for the gathering world only. The chunk
+  map reads that value once, while the level is constructed, to build the noise state and the structure
+  placement state, and worldgen regions take it from the level for decoration, so terrain, ores and
+  features all follow the rift seed. Every other dimension is untouched.
+- **`/sanctuaryrift reseed [seed]`** (gamemasters) marks the gathering world to be deleted and re-seeded
+  at the next server start: a random seed by default, or the one given. `/sanctuaryrift reseed cancel`
+  withdraws it. `/sanctuaryrift status` now shows the seed and a pending re-seed.
+- **Why it needs a restart.** The seed is fixed when the level is constructed, so it cannot change under a
+  running server. At the next start, before any world is opened (the same window the 0.8.12 rename
+  migration uses), the mod deletes `dimensions/<rift dimension>`, deletes the pristine snapshot
+  (`riftSnapshotDir`: it holds the old seed's terrain and would be restored into the new world), drops
+  every rift record inside the old world, unlinks the overworld ends so the next crossing builds a fresh
+  return rift, and bumps the reset epoch so anyone who logged out in there is placed on the new surface.
+- **What it will not delete.** The folder is removed only when it resolves to
+  `dimensions/<namespace>/<path>` of a non-`minecraft` id without leaving `dimensions/`
+  (`RiftReseedPlan.deletable`, unit tested). If the delete fails, the old seed is kept and the request
+  stays pending for the next start.
+- The live reset (`/sanctuaryrift reset`, `riftResetEnabled`) is unchanged: it keeps the seed and the
+  pads around rifts. A re-seed is the heavier tool: nothing in the gathering world survives it.
 
 ## 0.8.14.0
 

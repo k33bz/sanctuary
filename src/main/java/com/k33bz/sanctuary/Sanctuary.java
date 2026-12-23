@@ -59,6 +59,9 @@ public class Sanctuary implements ModInitializer {
         // new id. Minecraft derives that folder from the dimension id, so doing this later would mean
         // generating an empty world and stranding the old one (bases in reset pads included).
         com.k33bz.sanctuary.rift.RiftWorldgen.migrateLegacyWorldFolder(CONFIG);
+        // Same window, same reason: a requested re-seed deletes the gathering world's folder, and that is
+        // only safe while no region file is open.
+        com.k33bz.sanctuary.rift.RiftWorldgen.applyPendingReseed(CONFIG);
         VanillaTweaksPacks.register();
         // The crafted-sanctuary chain: two component-aware special recipes (Raw Wild Membrane;
         // Sanctuary Crystal) whose serializers must be registered before datapacks load.

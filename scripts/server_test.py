@@ -215,6 +215,8 @@ def setup(workdir, jar, p):
         f.write("eula=true\n")
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
             # A random seed can put a village farm on anchor A; its water washes the crystal away.
             "level-seed=6510472651063970188",
@@ -432,6 +434,84 @@ def repair_scenarios(s, check):
 
 
 
+# Columns whose bedrock-floor pattern fingerprints the gathering world's seed: the floor's roughness
+# (y -62 and -61) comes from a positional random derived from the level's seed, so two seeds give two
+# patterns whatever the biome on top.
+FP_COLUMNS = [(4000 + i, 4000 + (i * 7) % 32) for i in range(32)]
+
+
+def fingerprint(s):
+    """Bedrock pattern of the gathering world under FP_COLUMNS, or None if a probe went unanswered."""
+    if s.poll("execute in sanctuary:rssworld if block 4031 -64 4031 minecraft:bedrock", True, 90) is not True:
+        return None
+    bits = []
+    for x, z in FP_COLUMNS:
+        for y in (-62, -61):
+            got = s.test(f"execute in sanctuary:rssworld if block {x} {y} {z} minecraft:bedrock")
+            if got is None:
+                return None
+            bits.append("1" if got else "0")
+    return "".join(bits)
+
+
+def reseed_request(s, results):
+    """End of the first boot: fingerprint the gathering world, then ask for a re-seed."""
+    fp = fingerprint(s)
+    s.drain()
+    s.send("sanctuaryrift reseed 424242")
+    asked = s.wait_for(r"Rift re-seed requested \(seed 424242\)", 10) is not None
+    results.append(("re-seed: /sanctuaryrift reseed accepted", asked and fp is not None,
+                    "" if fp is not None else "no fingerprint of the first world"))
+    print(f"[{'PASS' if asked and fp is not None else 'FAIL'}] re-seed requested", flush=True)
+    return fp
+
+
+def reseed_verify(workdir, timeout, before, results):
+    """Second boot: the folder was deleted, the seed is the one asked for, and the terrain differs."""
+    def check(name, ok, detail=""):
+        results.append((name, bool(ok), detail))
+        print(f"[{'PASS' if ok else 'FAIL'}] {name} {detail}", flush=True)
+
+    # A grave out there whose headstone stood in the world that is about to be deleted.
+    path = os.path.join(workdir, "config", "sanctuary_graves.json")
+    store = {"graves": [], "yards": []}
+    if os.path.exists(path):
+        with open(path) as f:
+            store = json.load(f)
+    store["graves"].append({
+        "id": "ci000002", "owner": "00000000-0000-4000-8000-0000000000c1", "ownerName": "CITester",
+        "dim": "sanctuary:rssworld", "x": 4010.5, "y": 200.0, "z": 4010.5,
+        "diedAtMs": int(time.time() * 1000), "epitaphTier": 0, "displaysFresh": True, "displaysInOwnDim": True,
+        "items": [{"id": "minecraft:diamond", "count": 1}]})
+    with open(path, "w") as f:
+        json.dump(store, f, indent=2)
+
+    s = Server(workdir)
+    s.start()
+    try:
+        done = s.wait_for(r"Done \(\d", timeout)
+        check("re-seed: server boots after the gathering world is deleted", done is not None)
+        if done is None:
+            return s
+        check("re-seed: the mod reports the world re-seeded",
+              any("gathering world sanctuary:rssworld re-seeded" in l for l in s.log))
+        s.drain()
+        s.send("sanctuaryrift status")
+        line = s.wait_for(r"Rift reset: ", 10) or ""
+        check("re-seed: status shows the new seed, nothing pending",
+              "seed=424242" in line and "re-seed at next start" not in line, line[-120:])
+        s.send("execute in sanctuary:rssworld run forceload add 4000 4000 4031 4031")
+        after = fingerprint(s)
+        check("re-seed: the gathering world generates different terrain",
+              before is not None and after is not None and after != before,
+              f"before={before} after={after}" if after == before else "")
+        check("re-seed: a grave in there gets its headstone back",
+              s.poll("execute if entity @e[type=minecraft:interaction,tag=sanctuary_grave_ci000002]", True, 45))
+    finally:
+        s.stop()
+    return s
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jar")
@@ -460,15 +540,22 @@ def main():
         results.append(("boot: Sanctuary initialized", init is not None, init or ""))
         done = s.wait_for(r"Done \(\d", a.boot_timeout) if init else None
         results.append(("boot: server reached Done", done is not None, done or ""))
+        before = None
+        with zipfile.ZipFile(jar) as z:
+            has_reseed = "com/k33bz/sanctuary/rift/RiftReseedPlan.class" in z.namelist()
         if done:
             run(s, results, has_repair)
+            if has_reseed:
+                before = reseed_request(s, results)
     finally:
         s.stop()
-    results.append(("no mixin / tick / entrypoint errors in the log", len(s.fatal) == 0,
-                    "; ".join(s.fatal[:3])))
+    s2 = reseed_verify(a.workdir, a.boot_timeout, before, results) if done and has_reseed else None
+    fatal = s.fatal + (s2.fatal if s2 else [])
+    results.append(("no mixin / tick / entrypoint errors in the log", len(fatal) == 0,
+                    "; ".join(fatal[:3])))
 
     with open(os.path.join(a.workdir, "console.log"), "w") as f:
-        f.write("\n".join(s.log))
+        f.write("\n".join(s.log + (["---- second boot (re-seed) ----"] + s2.log if s2 else [])))
     failed = [r for r in results if r[1] is False]
     ran = [r for r in results if r[1] is not None]
     # Machine-readable record of this run: versions compiled against, versions booted with, and
@@ -484,7 +571,7 @@ def main():
     if failed:
         # The job log is the first place anyone looks; don't make them download an artifact.
         print("---- last 80 console lines ----")
-        print("\n".join(s.log[-80:]))
+        print("\n".join((s2.log if s2 and s2.log else s.log)[-80:]))
         print("---- end ----", flush=True)
     md = [f"### Server test: Minecraft {p['minecraft_version']}, Sanctuary {p['mod_version']}", ""]
     md += [f"- {n}" for n in notes] + ["", "| Check | Result |", "|---|---|"]

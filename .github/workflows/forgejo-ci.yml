@@ -207,7 +207,7 @@ jobs:
   # stale (it lacked this very file) while gmc101 deployed from Forgejo's.
   push-upstream:
     needs: build-and-compat
-    if: github.repository_owner == 'homelab' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/26.2' || github.ref == 'refs/heads/26.1')
+    if: github.repository_owner == 'homelab' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/26.3' || github.ref == 'refs/heads/26.2' || github.ref == 'refs/heads/26.1')
     runs-on: debian-op
     steps:
       - uses: actions/checkout@v4

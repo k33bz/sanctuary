@@ -36,6 +36,15 @@ public final class GraveFlora {
         return ageDays >= flowerDays && flowerDays >= grassDays;
     }
 
+    /** Is this block one of the flowers {@link #flowerBlock} plants? */
+    public static boolean isBloom(String blockId) {
+        return switch (blockId) {
+            case "minecraft:wither_rose", "minecraft:lily_of_the_valley",
+                    "minecraft:oxeye_daisy", "minecraft:white_tulip" -> true;
+            default -> false;
+        };
+    }
+
     /**
      * Pick the flower block id for a plot. {@code roll} is a uniform [0,1) draw: below
      * {@code witherRoseChance} yields the rare, hazardous wither rose; otherwise a common bloom

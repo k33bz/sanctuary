@@ -42,6 +42,7 @@ public final class StartingKit {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static Roster state;
+    private static boolean readFailed = false;
 
     private static Path path() {
         return FabricLoader.getInstance().getConfigDir().resolve("sanctuary_kit.json");
@@ -52,19 +53,21 @@ public final class StartingKit {
             try {
                 if (Files.exists(path())) {
                     state = GSON.fromJson(Files.readString(path()), Roster.class);
+                    if (state == null || state.given == null) {
+                        throw new java.io.IOException("the file holds no roster"); // cut short to nothing
+                    }
                 }
             } catch (Exception e) {
-                // Starting empty here would re-gift EVERY player on the server, so say so loudly.
-                Sanctuary.LOGGER.warn("[sanctuary] could not read the kit roster; nobody will be re-gifted "
-                        + "until it is readable again", e);
-                state = new Roster();
-                state.given = null; // force the guard below to leave us in a safe, non-gifting state
+                // Starting empty would re-gift EVERY player on the server, so hand out nothing instead. The
+                // file is left where it is (not set aside): with it gone, the next start would re-gift.
+                readFailed = true;
+                Sanctuary.LOGGER.warn("[sanctuary] could not read the kit roster {}; no kits will be given "
+                        + "until it is repaired and the server restarted (deleting it re-gifts everyone)",
+                        path(), e);
+                state = null;
             }
             if (state == null) {
                 state = new Roster();
-            }
-            if (state.given == null) {
-                state.given = new ArrayList<>();
             }
         }
         return state;
@@ -72,7 +75,7 @@ public final class StartingKit {
 
     private static void save() {
         try {
-            Files.writeString(path(), GSON.toJson(state()));
+            StoreIO.writeAtomic(path(), GSON.toJson(state()));
         } catch (Exception e) {
             Sanctuary.LOGGER.warn("[sanctuary] failed to save the kit roster", e);
         }
@@ -87,7 +90,7 @@ public final class StartingKit {
         }
         String id = player.getUUID().toString();
         Roster r = state();
-        if (r.given.contains(id)) {
+        if (readFailed || r.given.contains(id)) {
             return;
         }
         r.given.add(id);

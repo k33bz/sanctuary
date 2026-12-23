@@ -60,7 +60,7 @@ unmodified**.
 1. **Raw Wild Membrane** (shapeless): **1 Wild Essence + 2 Phantom Membrane + 2 Sponge** (dry or
    wet), nothing else in the grid → **Wild Membrane (Raw)**. The raw membrane is **fire-resistant**
    (the vanilla `minecraft:damage_resistant` component, `is_fire` tag, like netherite gear) so its
-   item entity survives lava.
+   item entity survives lava. Placing it as a block is refused: the component would be lost.
 2. **The lava temper** (server-side, no mixin, no furnace): drop a **Raw Wild Membrane into a
    `lava_cauldron`** (strictly lava — not water, not powder snow). After a few seconds of bubbling
    (lava/smoke particles + bubble/extinguish sounds) the raw item is consumed, the **lava cauldron
@@ -70,6 +70,8 @@ unmodified**.
    3 Bottle o' Enchanting + 1 Ominous Bottle + 1 Rabbit's Foot + 1 Poisonous Potato** (9 items,
    no free slots) → the **Sanctuary Crystal**.
 
+Both recipes count **slots, not stack sizes**: a craft takes one item from each slot.
+
 `wildEssenceEnabled` gates the whole chain (drops, both recipes, and the lava temper).
 
 **Upkeep & decay** (`anchorUpkeepEnabled`). Player-raised sanctuaries burn fuel measured in
@@ -77,6 +79,7 @@ unmodified**.
 
 ```
 fresh crystal        = anchorStartHours (24 h)
+re-placed crystal    = min(anchorStartHours, fuel the owner's removed anchor had left)
 +1 emerald           = anchorHoursPerEmerald (2.5 h)
 +1 emerald block     = anchorHoursPerEmeraldBlock (24 h = 1 day)
 +1 dragon egg        = anchorHoursPerEgg (168 h = 7 days)
@@ -87,6 +90,16 @@ Blocks are deliberately ~6.7% more efficient than nine loose emeralds (24 h vs 2
 compressed vitality keeps better, so serious upkeep is done in blocks: **one block = one day**,
 a full stack of 64 blocks = 64 days = the entire bank. Feed by right-clicking the crystal (sneak = whole stack) or via
 the furnace-style menu (empty-hand click: left = cursor stack, right = one).
+
+**Re-placing is not a refill.** When a player's fueled anchor ends (broken, or its crystal knocked
+loose), its remaining fuel is noted under the owner (`leftoverFuel` in `sanctuary_anchors.json`,
+frozen, 0 if it was dormant). The next crystal that owner places uses up the lowest noted value; 0
+means it starts dormant and needs a dragon egg. With nothing noted a crystal is fresh. Exempt anchors
+neither leave nor use such a value.
+
+**Upkeep off** (`anchorUpkeepEnabled` = false): every anchor counts as active and shows as eternal,
+takes no fuel, and repairs for free. The stored expiry keeps running, so anchors past it go dormant
+when upkeep is turned back on.
 
 The anchor's floating label shows **owner + remaining time**: `SA [k33bz] (> 7 days remaining)` —
 fuzzy buckets (> 1 year / > 30 days / > 7 days / > 1 day) while healthy, then exact hours under
@@ -231,6 +244,28 @@ players within `particleRange` (48) once per second.
 | 10,000 | 33     | 240 (cap) | 1.3× | 16×  | 70  | Nightmare |
 | 59,000+| 180 (cap) | 240 (cap) | 1.4× (cap) | 20× (cap) | 105 (cap) | Nightmare |
 
+### 2.5 Ranged and explosive attacks (`indirectDamageFactor`, default `1.0`)
+
+Arrows, tridents, fireballs, wither skulls, thrown potions, evoker fangs and a mob's own explosion do
+not read its attack attribute, so the mob's damage bonus is applied when they hit a player:
+
+```
+hit = vanilla hit · (1 + (damageMult − 1) · indirectDamageFactor)
+```
+
+`0` leaves ranged and explosive attacks at vanilla strength, `0.5` gives them half the melee bonus.
+`damageMult` is what the mob rolled at spawn; a mob reverted by a sanctuary deals vanilla damage. The
+world-danger multiplier (§6) applies on top, as it does for melee. Not scaled: thorns, the warden's
+sonic boom, the magic part of the guardian beam, and TNT a mob happens to set off.
+
+| beyond | Multiplier | Skeleton arrow (4 on Normal) | Creeper at 2 blocks (24) | Creeper, touching (43) |
+|--------|------------|------------------------------|--------------------------|------------------------|
+| 500    | 1.5×       | 6                            | 36.5                     | 64.5                   |
+| 1,000  | 2.0×       | 8                            | 49                       | 86                     |
+| 2,000  | 3.0×       | 12                           | 73                       | 129                    |
+
+(HP before armor, no fuzz, before world danger: ×1.3 on Normal at world age 0.)
+
 ---
 
 ## 3. Hunters, door-breakers, frame smashing
@@ -271,7 +306,8 @@ re-attached every chunk load).
 
 ## 4. Rabid wildlife
 
-In **Savage+ zones (tier ≥ 2)**, each animal spawning rolls `rabidChance` (25%) to turn rabid:
+In **Savage+ zones (tier ≥ 2)**, each animal rolls `rabidChance` (25%) **once** to turn rabid. One that stays
+calm is tagged `sanctuary_rabid_rolled` and never rolls again:
 
 - Buffed like monsters (health/speed/follow, same fuzzed distance), tier-colored name.
 - Hunts players via a custom attack goal (most passive mobs have **no attack-damage attribute**,
@@ -338,7 +374,7 @@ Only applies in scaling dimensions.
 | **Hearts** (5a) | +2 HP (1 heart) per milestone reached | milestones: 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 |
 | **Shield** (5b) | absorption = `min((level − M)/M, 2.0) · maxHealth`, where M = highest milestone ≤ level | delivered as an infinite Absorption effect (4-HP steps); refills only after `max(1, 10 − milestones)` s out of combat |
 | **Breath** (6) | `OXYGEN_BONUS = min(1.0 · level, 1000)` | air lasts ≈ `(bonus+1)·15 s` — level 500 effectively cannot drown |
-| **Lethal save** (3) | survive a killing hit for `max(1, ceil(0.5 · damage))` levels, revive at 1 heart | only if affordable; otherwise death proceeds |
+| **Lethal save** (3) | survive a killing hit for `max(1, ceil(0.5 · damage))` levels, revive at 1 heart | only if affordable; otherwise death proceeds. Never for damage that bypasses invulnerability (void, `/kill`) |
 
 ### 7.1 Player power snapshot
 
@@ -441,6 +477,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `shieldEnabled` / `shieldMaxFraction` / `shieldRegenCooldown{Base,PerMilestone,Min}` | true / 2.0 / 10 / 1 / 1 | §7 |
 | `breathEnabled` / `oxygenPerLevel` / `oxygenMax` | true / 1.0 / 1000 | §7 |
 | `lethalSaveEnabled` / `lethalSaveLevelsPerDamage` / `lethalSaveMinLevels` / `lethalSaveReviveHealth` | true / 0.5 / 1 / 2.0 | §7 |
+| `achievementMinPlayMinutes` | 30 | minutes played before achievement rewards are mailed; earlier ones wait (0 = at once) |
 | `danger.*` | see §6 | §6 |
 | `anchors` | spawn 0,0 r128 | §1 |
 | `scalingDimensions` | overworld | §1 |
@@ -454,6 +491,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `anchorUpkeepEnabled` / `anchorStartHours` | true / 24 | §1 |
 | `anchorHoursPerEmerald` / `anchorHoursPerEmeraldBlock` / `anchorHoursPerEgg` / `anchorMaxFuelHours` | 2.5 / 24 / 168 / 1536 | §1 |
 | `flanIntegration` / `flanClaimRadius` | true / 16 | §1 |
+| `graveyardOrphanHours` | 24 | real hours a player's graveyard outlives its anchor before it is given up (0 = for ever) — [graves](DEATH-AND-GRAVES.md) |
 | `flanClaimOwnedByAnchorOwner` | true | §12 — the anchor owner gets rights in the anchor claim (false = none, legacy) |
 | `flanAnchorOwnerGroup` | Co-Owner | §12 — Flan group the anchor owner joins in the (admin) anchor claim |
 | `baseRepairEnabled` / `baseRepairDefaultMode` | true / NORMAL | §12 |
@@ -465,6 +503,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `mobScaling.{health,damage,speed,xp,follow}PerBlock` + `…MaxMultiplier` | see §2 table | §2 |
 | `mobScaling.damageCurveExponent` | 1.0 | §2.2 |
 | `mobScaling.edgeFuzz` | 0.12 | §2.1 |
+| `mobScaling.indirectDamageFactor` | 1.0 | §2.5 — share of the damage bonus that arrows, fireballs, potions and blasts get (0 = vanilla) |
 | `mobScaling.particleRange` | 48 | §2.3 |
 | `mobScaling.doorBreakStartBlocks` / `doorBreakChancePerBlock` | 1000 / 0.00015 | §3 |
 | `mobScaling.frameSmash{Enabled,TimeTicks}` / `frameRadius` / `frameSearchRange` / `frameMaxHardness` | true / 160 / 1 / 4 / 2.0 | §3 |
@@ -479,7 +518,8 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 - **Server-authoritative**: no client entrypoint (`environment: server`); vanilla clients connect.
   All visuals are vanilla-renderable: attributes, effects, display entities, actionbar text.
 - Mob buffs are `ADD_MULTIPLIED_BASE` **permanent** modifiers (persist in NBT, idempotent by
-  modifier-presence check). Player buffs are **transient** modifiers re-applied every second.
+  modifier-presence check). Player buffs are modifiers re-applied every second: **transient**,
+  except bonus hearts, which are saved so that health above 20 survives a relog.
 - Goals do not persist — door-breaker/rabid status rides on entity tags and goals are re-attached
   on every `ENTITY_LOAD`.
 - The shield must be the Absorption *effect* (infinite duration): vanilla wipes raw
@@ -499,9 +539,10 @@ Inside an **active** sanctuary (overworld), damage that is not the anchor owner'
 *journaled* instead of dropped, and the sanctuary rebuilds it later, paying out of its fuel bank.
 Pure rules: `BaseRepairRules` (tested in `BaseRepairRulesTest`); plumbing: `BaseRepair`.
 
-**Journaled causes:** explosions that break blocks (unless the owner lit them; wind charges and Wind
-Burst break nothing in vanilla and are left alone), mobs breaking blocks through
-`Level.destroyBlock` (withers, ravagers, siege frame-smashers), zombies breaking doors, farmland
+**Journaled causes:** explosions that break blocks (unless the owner lit them; TNT set off by redstone
+or a dispenser carries no igniter, so it counts as foreign even in the owner's own circuit; wind
+charges and Wind Burst break nothing in vanilla and are left alone), mobs breaking blocks through
+`Level.destroyBlock` (withers, ravagers, siege frame-smashers; not villagers, who harvest that way), zombies breaking doors, farmland
 trampled by anything but the owner, blocks burned by fire, enderman theft when
 `endermanCloneNotSteal` is off.
 
@@ -513,7 +554,7 @@ drying out on its own, leaf decay, ice/snow melt (restoring those loops). Blocks
 **Anti-dupe.** A journaled block drops **nothing**: it is removed without loot and only the
 rebuild brings it back, so "creeper my netherite wall, keep the drops, let the base rebuild it"
 yields zero netherite. Blast removals skip neighbour updates, so attached torches don't pop off as
-items either.
+items either. Doors and tall plants broken by mobs are journaled and removed as a pair, for the same reason.
 
 **Tier** (value class) = first `baseRepairTierHardness` ceiling the block's hardness fits under
 (0.6 → tier 0, 2.0 → tier 1, 5.0 → tier 2, else tier 3); `baseRepairPreciousBlocks` and
@@ -532,6 +573,7 @@ unbreakables are always tier 3.
 ```
 delay(tier, mode) = max(1 s, baseRepairTierDelaySeconds[tier] × mode.delay)
 cost(tier, mode)  = baseRepairTierCostHours[tier] × mode.fuel          (hours of anchor fuel)
+due               = time of damage + delay(tier, the speed chosen now)
 rebuild iff  due ∧ chunk loaded ∧ anchor active ∧ mode ≠ Off
             ∧ fuelLeft − cost ≥ baseRepairFuelReserveHours   (eternal anchors: always, free)
             ∧ repair fuel spent today + cost ≤ baseRepairDailyFuelHours   (eternal: no limit)
@@ -555,7 +597,8 @@ bricks and planks come back after 5 min for 40 × 0.005 = 0.2 h; the door after 
 repair.dailyFuelHours 0` removes the limit.
 
 Rebuilds happen only where the chunk is loaded; overdue repairs land as soon as someone comes
-near. At most `baseRepairMaxPerTick` blocks per second server-wide. The journal persists in
+near. At most `baseRepairMaxPerTick` blocks per second server-wide, and at most 256 due entries (or
+that many, if more) are examined per second; the next pass goes on behind them. The journal persists in
 `config/sanctuary_repairs.json`. `/sanctuary heal report` (ops) lists the damage-related gamerules,
 Flan's global flags and every anchor's repair speed, backlog and claim.
 

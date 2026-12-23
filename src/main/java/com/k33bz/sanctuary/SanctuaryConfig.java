@@ -102,14 +102,20 @@ public class SanctuaryConfig {
     public double graveClaimFeeFraction = 0.02;
     public double graveSummonFeeFraction = 0.05;
     public int graveyardDefaultRadius = 8;
-    public int graveMaxPerOwner = 8;   // cap on a player's simultaneous unclaimed WILD graves (0 = unlimited); death-spam abuse guard
-    public int graveMaxTotal = 3000;   // global hard cap on stored graves (0 = unlimited); backstop against store bloat
+    // Death-spam guards. Unclaimed loot is never deleted: a grave over a cap moves to a keeper's hold
+    // (or stays, over the cap, when no graveyard exists anywhere).
+    public int graveMaxPerOwner = 8;   // a player's simultaneous unclaimed WILD graves (0 = unlimited)
+    public int graveMaxTotal = 3000;   // stored graves (0 = unlimited); looted memorials are dropped first
     // WILD looted/empty memorials crumble after this many real days (0 = never); stones
     // standing in a graveyard never decay -- eviction is the cemetery's groundskeeper.
     // Unlooted graves NEVER decay -- drift, eviction-to-hold, and robbery are their only fates.
     public double graveMemorialDecayDays = 14.0;
     public int graveyardMinSize = 9;   // ritual pen minimum interior span (9x9)
     public int graveyardMaxSize = 81;  // ritual pen maximum span (81x81)
+    // Real hours a player's graveyard outlives its anchor (0 = for ever). A new anchor of the same owner
+    // that covers the whole pen takes it over; after that it is given up and its loot goes to the
+    // nearest other keeper. Yards made by command, those from before 0.8.17 and the default keeper are never given up.
+    public double graveyardOrphanHours = 24.0;
 
     // Grave robbing (0.8.8.0, issue #7). A NON-owner can dig up a WILD grave at night once it has
     // sat public a while, taking the buried soul (a flat XP reward) plus a fraction of the goods.
@@ -118,7 +124,7 @@ public class SanctuaryConfig {
     // robs graveyard graves (the keeper's ground stays sacrosanct), fresh graves, or your own.
     public boolean graveRobbingEnabled = true;
     public boolean graveRobNightOnly = true;         // only diggable between dusk (13000) and dawn (23000)
-    public double graveRobbableAfterHours = 24.0;    // real hours since death before a wild grave is robbable
+    public double graveRobbableAfterHours = 24.0;    // real hours since death before a wild grave is robbable (never before gravePublicHours)
     public int graveRobXpPoints = 30;                // soul XP the robber gains on a successful rob
     public double graveRobItemYieldFraction = 0.60;  // per-stack chance an item transfers (else it shatters)
     public double graveRobItemDamageFraction = 0.25; // per-yielded-stack chance a damageable item is damaged
@@ -205,7 +211,7 @@ public class SanctuaryConfig {
     // Graveyard yard grief-protection (0.8.3.3): a consecrated yard's ENTIRE footprint is protected,
     // not just registered grave plots. ANY block inside the fence bounds, from graveyardProtectDepth
     // blocks below the floor up through graveyardProtectHeight above it, is unbreakable by everyone
-    // (region-based, incl. ops) and no block may be placed there — closing the gap where the bare
+    // (region-based, incl. ops) and no block may be placed or bucket emptied there — closing the gap where the bare
     // yard floor and old/unregistered graves could be dug/griefed. Harvestable flora on graves stays
     // breakable. Set graveyardYardProtect=false to disable both the break- and place-deny.
     public boolean graveyardYardProtect = true;
@@ -297,7 +303,7 @@ public class SanctuaryConfig {
     public boolean anchorDialogMenu = false;
 
     public boolean anchorUpkeepEnabled = true;
-    public double anchorStartHours = 24.0;          // charge a fresh crystal comes with
+    public double anchorStartHours = 24.0;          // charge a fresh crystal comes with (the most a re-placed one keeps)
     // Fuel rates: a block is deliberately ~6.7% MORE efficient than 9 loose emeralds
     // (9 x 2.5h = 22.5h vs 24h) — compressed vitality keeps better. One block = one day.
     public double anchorHoursPerEmerald = 2.5;
@@ -377,6 +383,9 @@ public class SanctuaryConfig {
     // Record of what each player has been sent: sanctuary_rewards.json in the world folder.
     public boolean achievementsEnabled = true;
     public List<AchievementLogic.Reward> achievementRewards = AchievementLogic.defaults();
+    // Minutes a player must have played before rewards are mailed; earlier ones wait until then. Keeps
+    // throwaway accounts from farming the easy ones (offline-mode servers). 0 = mail at once.
+    public double achievementMinPlayMinutes = 30.0;
 
     public boolean riftsEnabled = true;
     public String riftDimension = "sanctuary:rssworld";
@@ -520,6 +529,9 @@ public class SanctuaryConfig {
         public double healthMaxMultiplier = 12.0;
         public double damageMaxMultiplier = 60.0; // deep wildlands one-shot fresh AND geared players
         public double speedMaxMultiplier = 1.4;   // fast + menacing but still controllable
+        // Arrows, fireballs, potions, fangs and blasts do not read a mob's attack attribute, so its
+        // damage bonus is applied to them on hit. This scales that bonus: 1 = same as melee, 0 = vanilla.
+        public double indirectDamageFactor = 1.0;
         public double xpPerBlock = 0.0015;        // deeper mobs drop more XP (risk/reward)
         public double xpMaxMultiplier = 20.0;
         public double particleRange = 48.0;       // emit threat particles within this range of a player
@@ -546,8 +558,8 @@ public class SanctuaryConfig {
         // survives the revert; only the mod's tier name is cleared.
         public boolean revertInSanctuary = true;
 
-        // Rabid wildlife: in Savage+ zones (tier 2+), animals roll this chance to spawn rabid —
-        // buffed like monsters and hunting players. Tamed animals and babies are exempt. Damage
+        // Rabid wildlife: in Savage+ zones (tier 2+), animals roll this chance, once each, to turn
+        // rabid — buffed like monsters and hunting players. Tamed animals and babies are exempt. Damage
         // is rabidBaseDamage scaled by the zone's damage multiplier (animals have no attack
         // attribute of their own).
         public boolean rabidEnabled = true;
@@ -685,37 +697,95 @@ public class SanctuaryConfig {
         save(path());
     }
 
+    /** The admin's file on disk could not be read: the next save must set it aside, not replace it. */
+    private static boolean fileUnreadable = false;
+
+    /** At boot: the config on disk, or the defaults if there is none or it cannot be read. */
     public static SanctuaryConfig load() {
-        Path path = path();
+        return load(path());
+    }
+
+    static SanctuaryConfig load(Path path) {
         try {
-            if (Files.exists(path)) {
-                SanctuaryConfig cfg = GSON.fromJson(Files.readString(path), SanctuaryConfig.class);
-                if (cfg != null) {
-                    String rift = com.k33bz.sanctuary.rift.RiftRenamePlan.upgradeConfiguredId(
-                            cfg.riftDimension, cfg.riftDimensionLegacyIds, new SanctuaryConfig().riftDimension);
-                    if (rift != null && !rift.equals(cfg.riftDimension)) {
-                        Sanctuary.LOGGER.warn("[sanctuary] riftDimension {} is a legacy id; using {} so the"
-                                + " gathering world's folder migrates", cfg.riftDimension, rift);
-                        cfg.riftDimension = rift;
-                    }
-                    cfg.save(path); // re-write so newly added keys appear with defaults
-                    return cfg;
-                }
-            }
-        } catch (IOException | com.google.gson.JsonSyntaxException e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to read config; using defaults", e);
+            return read(path);
+        } catch (IOException | RuntimeException e) {
+            Sanctuary.LOGGER.error("[sanctuary] {} could not be read; starting on DEFAULT settings", path, e);
         }
         SanctuaryConfig cfg = new SanctuaryConfig();
         cfg.save(path);
         return cfg;
     }
 
+    /** The config on disk (defaults, written out, if there is none). Throws if the file cannot be read. */
+    public static SanctuaryConfig read(Path path) throws IOException {
+        SanctuaryConfig cfg = new SanctuaryConfig();
+        if (Files.exists(path)) {
+            try {
+                cfg = parse(Files.readString(path));
+            } catch (IOException | RuntimeException e) {
+                fileUnreadable = true;
+                throw e;
+            }
+        }
+        fileUnreadable = false;
+        String rift = com.k33bz.sanctuary.rift.RiftRenamePlan.upgradeConfiguredId(
+                cfg.riftDimension, cfg.riftDimensionLegacyIds, new SanctuaryConfig().riftDimension);
+        if (rift != null && !rift.equals(cfg.riftDimension)) {
+            Sanctuary.LOGGER.warn("[sanctuary] riftDimension {} is a legacy id; using {} so the"
+                    + " gathering world's folder migrates", cfg.riftDimension, rift);
+            cfg.riftDimension = rift;
+        }
+        cfg.save(path); // re-write so newly added keys appear with defaults
+        return cfg;
+    }
+
+    /** Throws on broken or empty JSON. Anything the file sets to null gets its default. */
+    static SanctuaryConfig parse(String json) {
+        SanctuaryConfig cfg = GSON.fromJson(json, SanctuaryConfig.class);
+        if (cfg == null) {
+            throw new com.google.gson.JsonSyntaxException("the file is empty");
+        }
+        fillNulls(cfg, new SanctuaryConfig());
+        GSON.toJson(cfg); // throws on Infinity and NaN, which Gson reads but cannot write back
+        return cfg;
+    }
+
+    private static void fillNulls(Object target, Object defaults) {
+        try {
+            for (java.lang.reflect.Field f : target.getClass().getFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                Object value = f.get(target);
+                if (value == null) {
+                    f.set(target, f.get(defaults));
+                } else if (value instanceof List<?> list) {
+                    list.removeIf(java.util.Objects::isNull); // Gson reads a trailing comma as a null entry
+                } else if (value.getClass().getName().startsWith(SanctuaryConfig.class.getName() + "$")) {
+                    fillNulls(value, f.get(defaults)); // a section: danger, mobScaling, nightEvents.*
+                }
+            }
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public void save(Path path) {
         try {
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
+            if (fileUnreadable) {
+                Path kept = StoreIO.quarantine(path);
+                if (kept == null && Files.exists(path)) {
+                    Sanctuary.LOGGER.error("[sanctuary] {} is unreadable and could not be set aside;"
+                            + " config NOT saved", path);
+                    return;
+                }
+                fileUnreadable = false;
+                if (kept != null) {
+                    Sanctuary.LOGGER.warn("[sanctuary] The unreadable config was kept as {}; fix it, copy it back"
+                            + " to {} and run /sanctuary reload", kept, path);
+                }
             }
-            Files.writeString(path, GSON.toJson(this));
+            StoreIO.writeAtomic(path, GSON.toJson(this));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to write config", e);
         }

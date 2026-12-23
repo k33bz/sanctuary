@@ -1,6 +1,7 @@
 package com.k33bz.sanctuary.grave;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -22,6 +23,7 @@ import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import com.k33bz.sanctuary.Sanctuary;
@@ -74,9 +76,15 @@ public final class Gravekeeper {
     /** Active courier theater runs, animated every server tick. */
     private static final List<Run> RUNS = new ArrayList<>();
 
+    /** A courier hovers this long (ticks, from the start of its return) for a grave still loading. */
+    private static final int MAX_INBOUND_TICKS = 200;
+
     private static final class Run {
         ServerLevel level;
         String graveId;
+        java.util.UUID payer;
+        int fee;
+        CourierRules.Spot paidFor;
         Graves.Yard yard;
         Vec3 from;
         Vec3 away;
@@ -102,6 +110,18 @@ public final class Gravekeeper {
         // loot, no message. NOT type-scoped to villager — a keeper struck by NATURAL lightning BEFORE
         // the 0.8.3.1 immunity became a WITCH that KEPT the tag; those lingering tagged witches must
         // be purged too. A full-Y AABB is independent of any command source's Y.
+        discardKeepers(level, yard);
+        // NoGravity so the keeper holds a gentle hover just above the ground (the per-tick bob in
+        // tickKeeperHover drives its Y). Summoned AT the hover base (yard.y + BASE_LIFT), not high up.
+        Graves.run(level, String.format(Locale.ROOT,
+                "summon minecraft:villager %d %.2f %d {Tags:[\"%s\"],NoAI:1b,Invulnerable:1b,"
+                        + "PersistenceRequired:1b,Silent:1b,NoGravity:1b,PortalCooldown:300,"
+                        + "VillagerData:{profession:\"minecraft:cleric\",level:5,type:\"minecraft:swamp\"},"
+                        + "CustomName:{text:\"Gravekeeper\",color:\"gold\"},CustomNameVisible:1b}",
+                yard.x, yard.y + KeeperHover.BASE_LIFT, yard.z, KEEPER_TAG));
+    }
+
+    private static void discardKeepers(ServerLevel level, Graves.Yard yard) {
         int reach = reach(yard);
         net.minecraft.world.phys.AABB reachBox = new net.minecraft.world.phys.AABB(
                 yard.x - reach, level.getMinY(), yard.z - reach,
@@ -110,14 +130,23 @@ public final class Gravekeeper {
                 m -> m.entityTags().contains(KEEPER_TAG))) {
             stray.discard(); // silent removal — no death broadcast, no loot
         }
-        // NoGravity so the keeper holds a gentle hover just above the ground (the per-tick bob in
-        // tickKeeperHover drives its Y). Summoned AT the hover base (yard.y + BASE_LIFT), not high up.
-        Graves.run(level, String.format(Locale.ROOT,
-                "summon minecraft:villager %d %.2f %d {Tags:[\"%s\"],NoAI:1b,Invulnerable:1b,"
-                        + "PersistenceRequired:1b,Silent:1b,NoGravity:1b,"
-                        + "VillagerData:{profession:\"minecraft:cleric\",level:5,type:\"minecraft:swamp\"},"
-                        + "CustomName:{text:\"Gravekeeper\",color:\"gold\"},CustomNameVisible:1b}",
-                yard.x, yard.y + KeeperHover.BASE_LIFT, yard.z, KEEPER_TAG));
+    }
+
+    /**
+     * Remove a yard's keeper from its present ground; call it BEFORE the yard is moved. The new pen
+     * can be far enough away that the old ground is not loaded (and entities load after their chunk),
+     * and a keeper missed here would stand there for good beside the new one.
+     */
+    public static void retireKeeper(MinecraftServer server, Graves.Yard yard) {
+        ServerLevel level = Graves.levelOf(server, yard.dim);
+        if (level == null) {
+            return;
+        }
+        ChunkPos center = ChunkPos.containing(new BlockPos(yard.x, yard.y, yard.z));
+        int chunks = (reach(yard) >> 4) + 1;
+        ChunkPos.rangeClosed(center, chunks).forEach(c -> level.getChunk(c.x(), c.z()));
+        level.waitForEntities(center, chunks);
+        discardKeepers(level, yard);
     }
 
     /** Right-click on the keeper: list summonable graves (unfiltered). */
@@ -145,9 +174,8 @@ public final class Gravekeeper {
             if (!grave.owner.equals(me) || grave.looted || grave.items.isEmpty()) {
                 continue;
             }
-            boolean here = grave.inGraveyard && yard.anchorId.equals(grave.graveyardAnchor);
-            if (here) {
-                continue;
+            if (spotOf(grave).isWith(yard.anchorId)) {
+                continue; // rests here, or is in this keeper's hold (listed below)
             }
             if (filtering && !matchesOwner(grave, needle)) {
                 hidden++;
@@ -164,6 +192,7 @@ public final class Gravekeeper {
                             "sanctuarygrave summon " + grave.id)))));
         }
         // The keeper's hold: your evicted estates (fee) and, once expired, anyone's.
+        java.util.Set<String> estates = new java.util.HashSet<>();
         for (Graves.Grave grave : Graves.store().graves) {
             if (!grave.heldByKeeper || grave.items.isEmpty()
                     || !yard.anchorId.equals(grave.graveyardAnchor)) {
@@ -181,7 +210,7 @@ public final class Gravekeeper {
                         "Reclaim held remains -- " + fee + " level" + (fee == 1 ? "" : "s")), 220),
                         java.util.Optional.of(new StaticAction(new ClickEvent.RunCommand(
                                 "sanctuarygrave claimheld " + grave.id)))));
-            } else if (Graves.isPublic(grave)) {
+            } else if (Graves.isPublic(grave) && estates.add(grave.owner)) { // claiming one shows their next
                 buttons.add(new ActionButton(new CommonButtonData(Component.literal(
                         "Claim expired estate of " + grave.ownerName), 220),
                         java.util.Optional.of(new StaticAction(new ClickEvent.RunCommand(
@@ -231,6 +260,11 @@ public final class Gravekeeper {
                 && grave.ownerName.toLowerCase(Locale.ROOT).contains(needle);
     }
 
+    private static CourierRules.Spot spotOf(Graves.Grave grave) {
+        return new CourierRules.Spot(grave.dim, grave.x, grave.y, grave.z,
+                grave.inGraveyard, grave.heldByKeeper, grave.graveyardAnchor);
+    }
+
     /** Dialog button backend: charge the fee and dispatch the courier. */
     public static int summon(ServerPlayer player, String graveId) {
         SanctuaryConfig cfg = Sanctuary.CONFIG;
@@ -240,15 +274,26 @@ public final class Gravekeeper {
                 || !grave.owner.equals(player.getUUID().toString())) {
             return 0;
         }
+        if (spotOf(grave).isWith(yard.anchorId) || RUNS.stream().anyMatch(r -> r.graveId.equals(graveId))) {
+            player.sendSystemMessage(Component.literal("That grave is already in the keeper's care.")
+                    .withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        if (beingReset(grave)) {
+            player.sendSystemMessage(Component.literal("The gathering world is being remade. Ask again when it is done.")
+                    .withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
         int fee = SurvivalLogic.respawnCostLevels(player.experienceLevel, cfg.graveSummonFeeFraction, 0, 1);
         if (player.experienceLevel < fee) {
             player.sendSystemMessage(Component.literal("The keeper requires " + fee + " levels.")
                     .withStyle(ChatFormatting.RED));
             return 0;
         }
+        ServerLevel level = (ServerLevel) player.level();
+        fetch(level.getServer(), grave);
         player.giveExperienceLevels(-fee);
         StatBoards.addScore(player, "sanct_toll", fee);
-        ServerLevel level = (ServerLevel) player.level();
 
         // Clear any orphaned couriers from a prior (buggy) run before starting a fresh one.
         sweepOrphanCouriers(level.getServer());
@@ -256,6 +301,9 @@ public final class Gravekeeper {
         Run run = new Run();
         run.level = level;
         run.graveId = graveId;
+        run.payer = player.getUUID();
+        run.fee = fee;
+        run.paidFor = spotOf(grave);
         run.yard = yard;
         run.from = new Vec3(yard.x + 0.5, yard.y + 1.5, yard.z + 0.5);
         double angle = player.getRandom().nextDouble() * Math.PI * 2;
@@ -335,6 +383,79 @@ public final class Gravekeeper {
         }
     }
 
+    /**
+     * Keep the grave's chunk loaded while its courier flies (a remote grave's normally is not). Returns
+     * true once the grave can be moved: its headstone entities load a little after their chunk, and
+     * moving it before that would leave the old stone standing.
+     */
+    private static boolean fetch(MinecraftServer server, Graves.Grave grave) {
+        ServerLevel level = grave == null ? null : Graves.levelOf(server, grave.dim);
+        if (level == null) {
+            return true; // nothing to wait for; settle() refunds
+        }
+        if (beingReset(grave)) {
+            return false;
+        }
+        BlockPos pos = BlockPos.containing(grave.x, grave.y, grave.z);
+        level.getChunkAt(pos);
+        return level.areEntitiesLoaded(ChunkPos.pack(pos));
+    }
+
+    /** In the gathering world during its reset: loading a single chunk there would abort the reset. */
+    private static boolean beingReset(Graves.Grave grave) {
+        return com.k33bz.sanctuary.rift.RiftReset.travelLocked(false) && Sanctuary.CONFIG != null
+                && java.util.Objects.equals(grave.dim, Sanctuary.CONFIG.riftDimension);
+    }
+
+    /** End a run: either the grave now lies in the yard, or the fee goes back to the payer. */
+    private static void settle(MinecraftServer server, Run run) {
+        if (run.allay != null) {
+            run.allay.discard();
+        }
+        Graves.Grave grave = Graves.byId(run.graveId);
+        boolean delivered = false;
+        try {
+            delivered = grave != null && Graves.store().yards.contains(run.yard)
+                    && CourierRules.deliverable(run.paidFor, spotOf(grave), grave.looted, grave.items.isEmpty())
+                    && fetch(server, grave)
+                    && Graves.moveToYard(server, grave, run.yard);
+        } catch (Exception e) {
+            // Also runs while the server stops: nothing here may keep the grave store from being saved.
+            Sanctuary.LOGGER.warn("[sanctuary] could not deliver summoned grave {}", run.graveId, e);
+        }
+        if (delivered) {
+            Graves.save();
+            com.k33bz.sanctuary.metrics.GraveEventLog.record("summoned", grave.id,
+                    grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
+                    grave.items.size(), null, false);
+            return;
+        }
+        ServerPlayer payer = server.getPlayerList().getPlayer(run.payer);
+        if (payer == null) {
+            return; // not expected: settleRuns ends a player's runs before they are gone
+        }
+        payer.giveExperienceLevels(run.fee);
+        StatBoards.addScore(payer, "sanct_toll", -run.fee);
+        payer.sendSystemMessage(Component.literal(String.format(Locale.ROOT,
+                        "The courier returns empty-handed. The keeper gives back your %d level%s.",
+                        run.fee, run.fee == 1 ? "" : "s"))
+                .withStyle(ChatFormatting.LIGHT_PURPLE));
+    }
+
+    /**
+     * End runs early: those {@code payer} paid for, because that player is leaving, or all of them
+     * (null), because the server is stopping. Runs live only in memory, and a fee can only be given
+     * back to a player who is still online.
+     */
+    public static void settleRuns(MinecraftServer server, java.util.UUID payer) {
+        for (Run run : new ArrayList<>(RUNS)) {
+            if (payer == null || payer.equals(run.payer)) {
+                RUNS.remove(run);
+                settle(server, run);
+            }
+        }
+    }
+
     /** Per-tick courier animation. Cheap: only active runs are touched. */
     public static void tickCouriers(MinecraftServer server) {
         if (RUNS.isEmpty()) {
@@ -344,6 +465,7 @@ public final class Gravekeeper {
         while (it.hasNext()) {
             Run run = it.next();
             run.tick++;
+            boolean fetched = fetch(server, Graves.byId(run.graveId));
             switch (run.phase) {
                 case 0 -> { // outbound: keeper -> sky
                     if (run.allay != null) {
@@ -374,26 +496,13 @@ public final class Gravekeeper {
                         Vec3 p = run.inFrom.lerp(run.inTo, t);
                         run.allay.teleportTo(p.x, p.y, p.z);
                     }
-                    if (run.tick >= 80) {
-                        Graves.Grave grave = Graves.byId(run.graveId);
-                        if (grave != null && !grave.looted) {
-                            if (grave.inGraveyard) {
-                                grave.inGraveyard = false; // free its old plot claim
-                            }
-                            Graves.moveToYard(server, grave, run.yard);
-                            Graves.save();
-                            com.k33bz.sanctuary.metrics.GraveEventLog.record("summoned", grave.id,
-                                    grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
-                                    grave.items.size(), null, false);
-                        }
+                    if (run.tick >= 80 && (fetched || run.tick >= MAX_INBOUND_TICKS)) {
+                        it.remove();
+                        settle(server, run);
                         Graves.run(run.level, String.format(Locale.ROOT,
                                 "playsound minecraft:entity.allay.item_thrown neutral @a %.1f %.1f %.1f 1 0.8",
                                 run.inTo.x, run.inTo.y, run.inTo.z));
-                        if (run.allay != null) {
-                            run.allay.discard();
-                        }
                         run.phase = 3;
-                        it.remove();
                         // Defensive: reap any courier that slipped its discard (never orphan one).
                         sweepOrphanCouriers(server);
                     }
@@ -474,6 +583,11 @@ public final class Gravekeeper {
 
             for (Mob keeper : keepers) {
                 seen.add(keeper.getId());
+                // Boats and minecarts scoop up any villager and portals take him along: he would be
+                // carried off, and the self-heal would raise another. (Leads never hold a villager,
+                // and pushes and pulls are undone by the positioning below.)
+                keeper.stopRiding();
+                keeper.setPortalCooldown();
                 double phase = (keeper.getId() % 16) * (Math.PI / 8.0);
                 double bobY = KeeperHover.hoverY(yard.y, t, phase);
 
@@ -491,7 +605,9 @@ public final class Gravekeeper {
                     keeper.setYBodyRot(mv.yaw);
                 } else {
                     // Stationary 0.8.3.3 hover: bob in place, no horizontal drift.
-                    keeper.setPos(keeper.getX(), bobY, keeper.getZ());
+                    keeper.setPos(
+                            KeeperPatrol.clampInside(keeper.getX(), minX, maxX, cfg.keeperWanderMargin), bobY,
+                            KeeperPatrol.clampInside(keeper.getZ(), minZ, maxZ, cfg.keeperWanderMargin));
                 }
                 keeper.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO); // we drive position directly
 

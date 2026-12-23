@@ -216,6 +216,8 @@ def setup(workdir, jar, p):
     with open(os.path.join(workdir, "server.properties"), "w") as f:
         f.write("\n".join([
             "online-mode=false", "level-type=minecraft\\:flat", "spawn-protection=0",
+            # A random seed can put a village farm on anchor A; its water washes the crystal away.
+            "level-seed=6510472651063970188",
             "difficulty=hard", "view-distance=4", "simulation-distance=4",
             # Default 60: an empty server stops ticking, and nothing here ever joins.
             "pause-when-empty-seconds=-1",
@@ -237,6 +239,13 @@ def setup(workdir, jar, p):
              "items": [{"id": "minecraft:diamond", "count": 1}]}
     with open(os.path.join(workdir, "config", "sanctuary_graves.json"), "w") as f:
         json.dump({"graves": [grave], "yards": []}, f, indent=2)
+    # A repair still waiting from 26.2 or older, which stored block states as Name/Properties.
+    stairs = {"Name": "minecraft:oak_stairs", "Properties": {
+        "facing": "east", "half": "top", "shape": "straight", "waterlogged": "false"}}
+    with open(os.path.join(workdir, "config", "sanctuary_repairs.json"), "w") as f:
+        json.dump({"entries": [{"anchorId": anchors["anchors"][0]["id"], "x": 70, "y": -60, "z": 66,
+                                "state": stairs, "original": "minecraft:oak_stairs",
+                                "leftBehind": "minecraft:air", "cause": "creeper", "tier": 1}]}, f, indent=2)
     return notes
 
 
@@ -411,7 +420,11 @@ def repair_scenarios(s, check):
     time.sleep(3)
     check("repair: wind charges leave the wall standing", holes(s, 40, 60) == [])
 
-    # 5c. A crystal that leaves the world without being broken by a player ends its sanctuary.
+    # 5c. The seeded repair from an older Minecraft version is read and rebuilt, facing included.
+    check("repair: an entry saved on 26.2 or older is rebuilt",
+          s.poll("execute if block 70 -60 66 minecraft:oak_stairs[facing=east,half=top]", True, 20))
+
+    # 5d. A crystal that leaves the world without being broken by a player ends its sanctuary.
     s.drain()
     s.send("setblock 1000 -60 0 minecraft:air")
     check("anchor: ends when its crystal is gone",

@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -32,6 +33,10 @@ public class BucketEmptyMixin {
                                         CallbackInfoReturnable<Boolean> cir) {
         if (!(user instanceof ServerPlayer player) || !(level instanceof ServerLevel serverLevel)
                 || Sanctuary.CONFIG == null || !Sanctuary.CONFIG.gravesEnabled) {
+            return;
+        }
+        // Since 26.2 an empty bucket comes through here as well, before it scoops.
+        if (((BucketItem) (Object) this).getContent() == Fluids.EMPTY) {
             return;
         }
         // The block below counts too: the region leaves out the flower on a grave so it can be picked,

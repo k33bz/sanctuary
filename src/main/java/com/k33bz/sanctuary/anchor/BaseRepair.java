@@ -171,12 +171,21 @@ public final class BaseRepair {
     }
 
     /**
-     * Can this block ever be journaled? No air, block entities, fire, TNT or anchor. Nothing
+     * A block that must break exactly as in vanilla and that nothing of ours may replace: one with a
+     * block entity, or a bed. Beds had a block entity up to 26.1 and lost it in 26.2; checking only
+     * that rebuilt them one half at a time and let a grave be laid over one.
+     */
+    public static boolean leaveToVanilla(BlockState state) {
+        return state.hasBlockEntity() || state.hasProperty(BlockStateProperties.BED_PART);
+    }
+
+    /**
+     * Can this block ever be journaled? No air, block entities, beds, fire, TNT or anchor. Nothing
      * unbreakable either: a nether portal has hardness -1 (top price tier) yet falls to any TNT, so
      * an outsider could light one in the sanctuary and blow it up on the owner's fuel, forever.
      */
     private static boolean journalable(ServerLevel level, BlockState state, BlockPos pos) {
-        return !state.isAir() && state.getDestroySpeed(level, pos) >= 0 && !state.hasBlockEntity() && !state.is(Blocks.FIRE) && !state.is(Blocks.SOUL_FIRE)
+        return !state.isAir() && state.getDestroySpeed(level, pos) >= 0 && !leaveToVanilla(state) && !state.is(Blocks.FIRE) && !state.is(Blocks.SOUL_FIRE)
                 && !state.is(Blocks.TNT) && state.getFluidState().isEmpty()
                 && !AnchorState.get().isAnchor(level, pos);
     }

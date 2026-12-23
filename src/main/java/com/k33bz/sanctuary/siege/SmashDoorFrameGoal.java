@@ -76,7 +76,7 @@ public class SmashDoorFrameGoal extends Goal {
         for (BlockPos pos : BlockPos.betweenClosed(door.offset(-r, -r, -r), door.offset(r, 1 + r, r))) {
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || !state.getFluidState().isEmpty() || state.is(BlockTags.DOORS)
-                    || state.hasBlockEntity()) {
+                    || com.k33bz.sanctuary.anchor.BaseRepair.leaveToVanilla(state)) {
                 continue;
             }
             float hardness = state.getDestroySpeed(level, pos);

@@ -236,6 +236,88 @@ public final class RiftWorldgen {
         }
     }
 
+    // ---- per-dimension seed + re-seed -----------------------------------------------------------
+
+    /**
+     * The gathering world's own seed for {@code level}, or 0 when vanilla should answer (any other
+     * dimension, rifts off, or no rift seed stored). Called from {@code ServerLevel.getSeed()}, including
+     * during the level's construction, so it reads nothing but the dimension key and the store.
+     */
+    public static long seedOverride(SanctuaryConfig cfg, net.minecraft.server.level.ServerLevel level) {
+        if (cfg == null || !cfg.riftsEnabled || cfg.riftDimension == null || level == null) {
+            return 0L;
+        }
+        long seed = RiftStore.get().seed;
+        if (seed == 0L || !cfg.riftDimension.equals(level.dimension().identifier().toString())) {
+            return 0L;
+        }
+        return seed;
+    }
+
+    /**
+     * Carry out a re-seed requested with {@code /sanctuaryrift reseed}: delete the gathering world's save
+     * folder and its pristine snapshot, give the world a new seed, and drop every rift record that
+     * pointed into the old terrain. Runs at mod init for the same reason the rename migration does: the
+     * chunk map reads the seed while the level is constructed, and region files must not be open while
+     * their folder is deleted.
+     *
+     * <p>Nothing is deleted unless {@link RiftReseedPlan#deletable} proves the folder is the gathering
+     * world's own, and a delete that fails leaves the request pending and the old seed in place, so the
+     * next start tries again instead of pairing new terrain with half of the old.
+     */
+    public static void applyPendingReseed(SanctuaryConfig cfg) {
+        RiftStore store = RiftStore.get();
+        if (!store.reseedPending || cfg == null || cfg.riftDimension == null) {
+            return;
+        }
+        Path gameDir = FabricLoader.getInstance().getGameDir();
+        Path dims = gameDir.resolve(levelName(gameDir)).resolve("dimensions");
+        if (!RiftReseedPlan.deletable(dims, cfg.riftDimension)) {
+            Sanctuary.LOGGER.error("[sanctuary] rift re-seed refused: {} is not a dimension this mod may delete. "
+                    + "The request stays pending.", cfg.riftDimension);
+            return;
+        }
+        Path world = folderOf(dims, cfg.riftDimension);
+        try {
+            deleteTree(world);
+            if (cfg.riftSnapshotDir != null && !cfg.riftSnapshotDir.isBlank()) {
+                Path snap = gameDir.resolve(cfg.riftSnapshotDir).normalize();
+                if (snap.startsWith(gameDir.normalize()) && !snap.equals(gameDir.normalize())
+                        && Files.isDirectory(snap.resolve("region"))) {
+                    deleteTree(snap); // a snapshot of the old seed would restore old terrain into the new world
+                }
+            }
+        } catch (Exception e) {
+            Sanctuary.LOGGER.error("[sanctuary] rift re-seed could not delete {}; keeping the old seed and "
+                    + "leaving the request pending.", world, e);
+            return;
+        }
+        long old = store.seed;
+        store.seed = RiftReseedPlan.chooseSeed(store.reseedRequested, old, new java.security.SecureRandom()::nextLong);
+        int dropped = RiftReseedPlan.forgetWorld(store.rifts, cfg.riftDimension);
+        store.reseedPending = false;
+        store.reseedRequested = 0L;
+        store.resetEpoch++; // players who logged out inside the old world are put on the new surface
+        store.resetPhase = "IDLE";
+        store.save();
+        com.k33bz.sanctuary.grave.Graves.markDisplaysLost(cfg.riftDimension); // graves outlive their world
+        Sanctuary.LOGGER.warn("[sanctuary] gathering world {} re-seeded: folder {} deleted, {} rift record(s) "
+                + "dropped, epoch {}. It regenerates from its new seed as players enter.",
+                cfg.riftDimension, world, dropped, store.resetEpoch);
+    }
+
+    /** Delete {@code root} and everything under it; a missing folder is not an error. */
+    private static void deleteTree(Path root) throws java.io.IOException {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> walk = Files.walk(root)) {
+            for (Path p : (Iterable<Path>) walk.sorted(java.util.Comparator.reverseOrder())::iterator) {
+                Files.delete(p);
+            }
+        }
+    }
+
     /** {@code dimensions/<namespace>/<path>} for a well-formed id (guaranteed by RiftRenamePlan). */
     private static Path folderOf(Path dims, String id) {
         String[] parts = RiftRenamePlan.split(id);

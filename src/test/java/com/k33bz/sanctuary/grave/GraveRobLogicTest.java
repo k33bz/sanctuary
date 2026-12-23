@@ -13,29 +13,37 @@ class GraveRobLogicTest {
     @Test
     void eligible_happyPath() {
         // enabled, not owner, wild, unlooted, night (nightOnly), aged past window
-        assertTrue(GraveRobLogic.eligible(true, false, false, false, true, true, 25.0, 24.0));
+        assertTrue(GraveRobLogic.eligible(true, false, false, false, true, true, 25.0, 24.0, 24.0));
     }
 
     @Test
     void eligible_blockedByEachGate() {
-        assertFalse(GraveRobLogic.eligible(false, false, false, false, true, true, 25, 24), "disabled");
-        assertFalse(GraveRobLogic.eligible(true, true, false, false, true, true, 25, 24), "own grave");
-        assertFalse(GraveRobLogic.eligible(true, false, true, false, true, true, 25, 24), "in graveyard");
-        assertFalse(GraveRobLogic.eligible(true, false, false, true, true, true, 25, 24), "already looted");
-        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, false, 25, 24), "day + nightOnly");
-        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, true, 23.9, 24), "too fresh");
+        assertFalse(GraveRobLogic.eligible(false, false, false, false, true, true, 25, 24, 24), "disabled");
+        assertFalse(GraveRobLogic.eligible(true, true, false, false, true, true, 25, 24, 24), "own grave");
+        assertFalse(GraveRobLogic.eligible(true, false, true, false, true, true, 25, 24, 24), "in graveyard");
+        assertFalse(GraveRobLogic.eligible(true, false, false, true, true, true, 25, 24, 24), "already looted");
+        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, false, 25, 24, 24), "day + nightOnly");
+        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, true, 23.9, 24, 24), "too fresh");
     }
 
     @Test
     void eligible_nightOnlyOff_allowsDay() {
-        assertTrue(GraveRobLogic.eligible(true, false, false, false, false, false, 25, 24),
+        assertTrue(GraveRobLogic.eligible(true, false, false, false, false, false, 25, 24, 24),
                 "nightOnly off should permit a daytime rob");
     }
 
     @Test
     void eligible_exactlyAtWindow() {
-        assertTrue(GraveRobLogic.eligible(true, false, false, false, false, true, 24.0, 24.0),
+        assertTrue(GraveRobLogic.eligible(true, false, false, false, false, true, 24.0, 24.0, 24.0),
                 ">= window boundary is eligible");
+    }
+
+    @Test
+    void eligible_neverInsideTheOwnersPublicWindow() {
+        // Shipped defaults: public after 48 h, robbable after 24 h. The owner was promised 48.
+        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, true, 30, 48, 24));
+        assertTrue(GraveRobLogic.eligible(true, false, false, false, true, true, 48, 48, 24));
+        assertFalse(GraveRobLogic.eligible(true, false, false, false, true, true, 50, 48, 72), "a longer rob delay still counts");
     }
 
     @Test

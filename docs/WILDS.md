@@ -5,7 +5,8 @@ health, damage, speed, follow range, and XP reward all scale, baked permanently 
 
 ## Threat tiers
 
-Damage multiplier grows `+1× per 1000 blocks` (linear by default, cap 60×). Tier by bonus:
+Damage multiplier grows `+1× per 1000 blocks` (linear by default, cap 60×), for arrows, fireballs,
+potions and creeper blasts as much as for melee. Tier by bonus:
 
 | Tier | Damage bonus | Roughly begins | Name color |
 |---|---|---|---|

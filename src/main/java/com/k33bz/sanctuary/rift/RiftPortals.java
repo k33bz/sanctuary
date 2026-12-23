@@ -9,8 +9,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
+import com.k33bz.sanctuary.anchor.AnchorState;
+import com.k33bz.sanctuary.anchor.BaseRepairRules;
+import com.k33bz.sanctuary.anchor.FlanIntegration;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -25,7 +29,8 @@ import java.util.Set;
  * plain-obsidian portals are left to vanilla (the Nether). When a player steps into such an opening, out in
  * the wild, the mod fills the opening plane with a GREEN membrane and REGISTERS the portal in
  * {@link RiftStore}; from then on it is permanent and position-based — rebuilding or tearing out the frame
- * doesn't disable it — and the existing {@link Rifts} travel carries the player to {@code resource_world}.
+ * doesn't disable it, only an op's {@link #removeNearest} does — and the existing {@link Rifts} travel
+ * carries the player to {@code resource_world}.
  *
  * <p>Detection is deliberately narrow (overworld only, wild only, frame-adjacent, capped per player) so a
  * gateway can't be forged from two stray crying blocks inside a base, spammed to exhaust the store, or
@@ -40,6 +45,7 @@ public final class RiftPortals {
     private static final int MEMBRANE_CAP = 14;     // max green cells placed per portal (keeps a broken frame tidy)
     private static final int FILL_REACH = 2;        // membrane flood stays within this manhattan distance of centre
     private static final double DEDUPE = 5.0;       // don't register a new portal within this of an existing one
+    public static final double REMOVE_RANGE = 8.0;  // how near an op must be to the rift they remove
 
     /** Per-player game-time of the last at-your-cap refusal, so the message can't repeat every tick while
      *  the player stands in a wild opening. Dropped on disconnect via {@link #forget}. */
@@ -90,10 +96,15 @@ public final class RiftPortals {
         }
         // Wild-only, like the retired Rift Anchor: no gateways at spawn or inside a sanctuary/claim, so
         // protected ground can't be turned into a resource-world doorway (and griefers can't trap a base).
-        if (Sanctuary.blocksBeyondNearestAnchor(cfg, feet.getX() + 0.5, feet.getZ() + 0.5) <= 0.0) {
+        // (The Flan half of that is further down, behind the cheaper checks.)
+        if (Sanctuary.blocksBeyondNearestAnchor(cfg, feet.getX() + 0.5, feet.getZ() + 0.5) <= 0.0
+                || inForeignDormantSanctuary(p, feet)) {
             return;
         }
         RiftStore store = RiftStore.get();
+        if (RiftRules.isClosed(store.closed, feet.getX(), feet.getY(), feet.getZ())) {
+            return; // an op removed the rift here
+        }
         for (RiftStore.Rift r : store.rifts) {
             if (r.portal && r.dim.equals("minecraft:overworld")
                     && feet.distSqr(new BlockPos(r.x, r.y, r.z)) <= DEDUPE * DEDUPE) {
@@ -123,6 +134,12 @@ public final class RiftPortals {
         if (countCrying(w, feet) < cfg.riftMinCrying) {
             return; // a real ruined portal carries crying obsidian; a plain (all-obsidian) portal never fires
         }
+        // The whole opening counts: a cluster right beside a claim would still have its rift reach into it.
+        if (cfg.flanIntegration && FlanIntegration.available()
+                && !FlanIntegration.canBuildAll(w, p, feet.getX() - FILL_REACH, feet.getX() + FILL_REACH,
+                        feet.getZ() - FILL_REACH, feet.getZ() + FILL_REACH, feet.getY())) {
+            return;
+        }
         if (capped) {
             // checkRuined runs per player per tick, so the refusal needs its own latch (like Rifts.COOLDOWN)
             // or it repeats every tick for as long as they stand in the opening and scrolls their chat away.
@@ -136,6 +153,48 @@ public final class RiftPortals {
             return;
         }
         establish(w, feet, p.getScoreboardName(), ownerId);
+    }
+
+    /** Somebody else's sanctuary that is out of fuel: refuelled, it would have a public rift inside. */
+    private static boolean inForeignDormantSanctuary(ServerPlayer p, BlockPos feet) {
+        for (AnchorState.PlacedAnchor a : AnchorState.get().anchors) {
+            if (!a.isActive(AnchorState.NOW) && !p.getUUID().toString().equals(a.ownerId)
+                    && BaseRepairRules.covers(a.x, a.z, a.radius, feet.getX() + 0.5, feet.getZ() + 0.5)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Op removal of the rift nearest to {@code at}, with the end that leads back to it. The overworld
+     * spot is remembered as closed: its cluster still stands and would light again on the next contact.
+     * Returns the removed ends, empty when no rift is within {@link #REMOVE_RANGE}.
+     */
+    public static java.util.List<RiftStore.Rift> removeNearest(ServerLevel w, Vec3 at) {
+        RiftStore store = RiftStore.get();
+        String dim = w.dimension().identifier().toString();
+        RiftStore.Rift best = null;
+        double bestSq = REMOVE_RANGE * REMOVE_RANGE;
+        for (RiftStore.Rift r : store.rifts) {
+            double sq = at.distanceToSqr(r.x + 0.5, r.y + 0.5, r.z + 0.5);
+            if (dim.equals(r.dim) && sq <= bestSq) {
+                best = r;
+                bestSq = sq;
+            }
+        }
+        if (best == null) {
+            return java.util.List.of();
+        }
+        java.util.List<RiftStore.Rift> gone =
+                RiftRules.remove(store.rifts, best, Sanctuary.CONFIG.riftDimension);
+        for (RiftStore.Rift r : gone) {
+            if (r.dim.equals("minecraft:overworld")) {
+                store.closed.add(new int[]{r.x, r.y, r.z});
+            }
+        }
+        store.save();
+        return gone;
     }
 
     /** True if any of the six neighbours of {@code feet} is a portal-frame block (obsidian/crying). */
@@ -454,6 +513,9 @@ public final class RiftPortals {
         ServerLevel over = server.overworld();
         int[] a = cfg.riftDefaultPortal;
         RiftStore store = RiftStore.get();
+        if (RiftRules.isClosed(store.closed, a[0], a[1], a[2])) {
+            return; // an op removed it
+        }
         for (int dy = 0; dy <= 3; dy++) {
             if (store.exists("minecraft:overworld", new BlockPos(a[0], a[1] + dy, a[2]))) {
                 return; // already lit (permanent) — nothing to do

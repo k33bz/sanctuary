@@ -108,6 +108,16 @@ public final class BaseRepairRules {
         return Math.max(TICKS_PER_SECOND, Math.round(seconds * TICKS_PER_SECOND));
     }
 
+    /**
+     * Game time at which damage recorded at {@code recordedAt} falls due. {@code mode} is the speed
+     * the owner has NOW, the same one the price comes from: with the delay fixed at the moment of
+     * damage, Turbo charged triple for blocks that still waited the Normal time, and a queue filled
+     * on Turbo came back fast at the Slow price.
+     */
+    public static long dueAt(long recordedAt, int tier, Mode mode, List<Double> tierDelaySeconds) {
+        return recordedAt + delayTicks(tier, mode, tierDelaySeconds);
+    }
+
     /** Fuel (hours) one rebuilt block of this tier burns under {@code mode}. */
     public static double costHours(int tier, Mode mode, List<Double> tierCostHours) {
         return Math.max(0.0, perTier(tierCostHours, tier) * mode.costScale);
@@ -130,12 +140,50 @@ public final class BaseRepairRules {
         return AnchorFuel.hoursLeft(expiry, now) - costHours >= reserveHours;
     }
 
+    /** The 24-hour window (in game time) that {@code now} falls in, for the daily repair budget. */
+    public static long day(long now) {
+        return Math.floorDiv(now, Math.round(24 * AnchorFuel.TICKS_PER_HOUR));
+    }
+
+    /** Hours already spent in window {@code today}, given what was last recorded and for which window. */
+    public static double spentToday(long recordedDay, double recordedSpent, long today) {
+        return recordedDay == today ? Math.max(0.0, recordedSpent) : 0.0;
+    }
+
+    /**
+     * May this anchor spend {@code costHours} more on repairs today? The budget stops outsiders from
+     * emptying a fuel bank by feeding their own expensive blocks to TNT inside the radius; what does
+     * not fit waits for the next window. {@code capHours <= 0} = no limit. A single block dearer
+     * than the whole budget is still allowed as the day's first, or it would wait forever.
+     */
+    public static boolean withinDailyCap(long recordedDay, double recordedSpent, long today,
+                                         double costHours, double capHours) {
+        if (capHours <= 0) {
+            return true;
+        }
+        double spent = spentToday(recordedDay, recordedSpent, today);
+        return spent + costHours <= capHours + 1e-9 || (spent == 0.0 && costHours > capHours);
+    }
+
     /** The expiry after paying {@code costHours} (exempt anchors are untouched). */
     public static long paidExpiry(long expiry, double costHours) {
         if (AnchorFuel.isExempt(expiry)) {
             return expiry;
         }
         return expiry - costTicks(costHours);
+    }
+
+    /**
+     * Where in the journal the next pass starts. A pass that used up its checks goes on from where it
+     * stopped, so a long run of blocked entries can't hide the ones behind it. One that reached the
+     * end starts over, and one that ran out of rebuilds starts at the same place again, so a door's
+     * upper half or a torch follows its support in the next second.
+     */
+    public static int nextScanStart(int start, int stoppedAt, int size, boolean checksSpent) {
+        if (stoppedAt >= size) {
+            return 0;
+        }
+        return checksSpent ? stoppedAt : start;
     }
 
     /** What to do with a due journal entry once its chunk is loaded. */
@@ -177,5 +225,19 @@ public final class BaseRepairRules {
         double dx = x - anchorX;
         double dz = z - anchorZ;
         return dx * dx + dz * dz <= radius * radius;
+    }
+
+    /** Longer than any pass takes to come round again: beyond it the entry was not being tried. */
+    private static final long RETRY_GAP_TICKS = 6000L;
+
+    /**
+     * Since when an entry has been waiting for its support. Time it was not tried (chunk unloaded, anchor
+     * dormant, repairs Off) is left out, or a torch would give up before its wall had a chance to return.
+     */
+    public static long unsupportedSince(long since, long lastChecked, long now) {
+        if (since == 0) {
+            return now;
+        }
+        return now - lastChecked > RETRY_GAP_TICKS ? since + (now - lastChecked) : since;
     }
 }

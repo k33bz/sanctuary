@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,6 +27,9 @@ import java.util.Set;
  */
 public final class DoorRegistry {
     private static DoorRegistry instance;
+    private static boolean dirty = false;
+    /** The file could not be read and could not be set aside either: do not write over it. */
+    private static boolean saveBlocked = false;
 
     /** dimension id -> packed {@link BlockPos#asLong()} positions of the (lower) door blocks. */
     public Map<String, Set<Long>> doors = new HashMap<>();
@@ -43,7 +47,7 @@ public final class DoorRegistry {
 
     public void record(ServerLevel level, BlockPos pos) {
         if (doors.computeIfAbsent(dimId(level), k -> new HashSet<>()).add(pos.asLong())) {
-            save();
+            dirty = true;
         }
     }
 
@@ -58,7 +62,6 @@ public final class DoorRegistry {
         }
         BlockPos best = null;
         double bestSq = range * range;
-        boolean dirty = false;
         for (Iterator<Long> it = set.iterator(); it.hasNext(); ) {
             BlockPos pos = BlockPos.of(it.next());
             if (pos.distSqr(from) > bestSq) {
@@ -73,9 +76,6 @@ public final class DoorRegistry {
             }
             best = pos;
             bestSq = pos.distSqr(from);
-        }
-        if (dirty) {
-            save();
         }
         return best;
     }
@@ -101,15 +101,22 @@ public final class DoorRegistry {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load door registry; starting empty", e);
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the door registry; starting empty. The old file: {}",
+                    kept == null ? path() + " (left in place, nothing will be saved)" : kept, e);
         }
         return new DoorRegistry();
     }
 
-    public void save() {
+    /** Persist if any door came or went (called once a minute and at shutdown, not per door). */
+    public static void flush() {
+        if (!dirty || instance == null || saveBlocked) {
+            return;
+        }
         try {
-            Files.createDirectories(path().getParent());
-            Files.writeString(path(), GSON.toJson(doors));
+            StoreIO.writeAtomic(path(), GSON.toJson(instance.doors));
+            dirty = false;
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save door registry", e);
         }

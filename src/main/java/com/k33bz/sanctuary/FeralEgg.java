@@ -5,12 +5,13 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEgg;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.component.ItemLore;
 import com.k33bz.sanctuary.siege.RabidAttackGoal;
@@ -46,9 +47,6 @@ public final class FeralEgg {
 
     /** How far a feral hen's influence reaches when an egg appears (blocks). */
     private static final double CONTAMINATION_RANGE = 1.0;
-
-    /** How close the hatching projectile must be to the fresh chick (blocks). */
-    private static final double HATCH_RANGE = 2.0;
 
     /** Representative damage bonus per tier — inside each band of {@link SurvivalLogic#mobTier}. */
     static double representativeDamageBonus(int tier) {
@@ -91,7 +89,7 @@ public final class FeralEgg {
      * anvil can rename an egg but writes unstyled text, so market fakes stay fake.
      */
     public static int tierOf(ItemStack stack) {
-        if (!stack.is(Items.EGG)) {
+        if (!stack.is(ItemTags.EGGS)) { // brown and blue eggs too: warm and cold hens lay those
             return -1;
         }
         Component name = stack.get(DataComponents.CUSTOM_NAME);
@@ -144,7 +142,7 @@ public final class FeralEgg {
             return;
         }
         ItemStack stack = item.getItem();
-        if (!stack.is(Items.EGG) || tierOf(stack) >= 0 || item.getOwner() != null) {
+        if (!stack.is(ItemTags.EGGS) || tierOf(stack) >= 0 || item.getOwner() != null) {
             return;
         }
         List<Animal> hens = level.getEntitiesOfClass(Animal.class,
@@ -160,24 +158,26 @@ public final class FeralEgg {
     }
 
     /**
-     * A baby animal just spawned: if a Feral Egg projectile is hatching right there, roll the
-     * star table against the egg's parent tier. Most rolls hatch a plain chick and the bloodline
-     * ends; a destined chick gets hidden destiny + generation tags (one generation deeper than
-     * the egg's stars) and stays calm until adulthood — {@code MobDifficulty.onAnimalLoad} does
-     * the turning.
+     * A thrown egg just hatched this chick (called by {@code ThrownEggHatchMixin} from vanilla's own
+     * hatch, so no other baby can pass for one): if it is a Feral Egg, roll the star table against
+     * the egg's parent tier. Most rolls hatch a plain chick and the bloodline ends; a destined chick
+     * gets hidden destiny + generation tags (one generation deeper than the egg's stars) and stays
+     * calm until adulthood — {@code MobDifficulty.onAnimalLoad} does the turning. An egg hatches at
+     * most once (vanilla's 1 in 8); each chick of vanilla's rare four-chick hatch rolls for itself.
      */
-    public static void onBabyLoad(Animal baby, ServerLevel level, SanctuaryConfig cfg) {
+    public static void onHatch(ThrownEgg egg, Chicken baby, ServerLevel level, SanctuaryConfig cfg) {
+        if (cfg == null || !cfg.isScalingDimension(level)) {
+            return;
+        }
         SanctuaryConfig.MobScaling ms = cfg.mobScaling;
-        if (!ms.enabled || !ms.rabidEnabled || !ms.feralEggsEnabled || destinyOf(baby) >= 0) {
+        if (!ms.enabled || !ms.rabidEnabled || !ms.feralEggsEnabled) {
             return;
         }
-        List<ThrownEgg> eggs = level.getEntitiesOfClass(ThrownEgg.class,
-                baby.getBoundingBox().inflate(HATCH_RANGE), egg -> tierOf(egg.getItem()) >= 2);
-        if (eggs.isEmpty()) {
-            return;
-        }
-        ItemStack eggStack = eggs.get(0).getItem();
+        ItemStack eggStack = egg.getItem();
         int parent = tierOf(eggStack);
+        if (parent < 2) {
+            return;
+        }
         int stars = Math.max(0, starsOf(eggStack));
         int destiny = SurvivalLogic.feralEggHatchOutcome(parent, stars, baby.getRandom().nextDouble());
         if (destiny < 2) {
@@ -186,7 +186,7 @@ public final class FeralEgg {
         int generation = SurvivalLogic.feralEggStars(stars + 1);
         baby.addTag(DESTINY_TAG_PREFIX + destiny);
         baby.addTag(GENERATION_TAG_PREFIX + generation);
-        if (eggs.get(0).getOwner() instanceof net.minecraft.server.level.ServerPlayer breeder) {
+        if (egg.getOwner() instanceof net.minecraft.server.level.ServerPlayer breeder) {
             StatBoards.addScore(breeder, "sanct_hatched", 1);
             StatBoards.raiseScore(breeder, "sanct_gen_best", generation);
         }

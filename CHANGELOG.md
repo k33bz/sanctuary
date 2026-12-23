@@ -43,6 +43,56 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.16.0
+
+**Exploit and crash fixes from the 2026-12-23 audit (critical and high).** Vanilla clients, no config
+changes needed.
+
+- **An anchor is one block, not a column.** Anchors were matched by X and Z only, so breaking any mob
+  head or beacon at the same X/Z in the Nether, the End, the gathering world or at another height
+  unregistered someone else's sanctuary, eternal ones included. Lookups now need the scaling dimension
+  and the exact height (`AnchorRules.isAnchorBlock`). Feeding, renaming and repair settings use the same
+  dimension and measure the distance in 3D.
+- **No more free dragon eggs.** Breaking a beacon in a crystal's column paid out the "legacy beacon
+  anchor" egg every time. Only an ownerless pre-crystal anchor pays it now.
+- **A crystal that leaves the world ends its sanctuary.** Water, pistons and blasts pop a head off
+  without a block-break event, which left a sanctuary running with no block while the crystal was free
+  to found another. The 5-second sweep now checks the block (only where the chunk is loaded), and
+  placing anything on an anchor's spot ends the leftover at once. `AnchorUpkeep.dissolve` is the single
+  way an anchor ends. **On the first start this also ends sanctuaries that already lost their crystal**
+  this way, once their chunk loads (logged as "lost its crystal"). Sweep state is keyed by anchor id, so a crystal re-placed on the same block gets
+  its Flan claim and shell back right away.
+- **One bad character no longer stops all anchor saves.** Names were cut at 24 chars, which could split
+  an emoji; `Files.writeString` then refused the whole file, for everyone, until the restart rolled fuel
+  and new anchors back. Names are cut on whole characters, and `StoreIO.writeAtomic` writes a `?` for
+  anything unencodable and never leaves a half-written file.
+- **Totems of Undying work.** The lethal save and the grave ran before vanilla looked at the player's
+  hands, so levels were spent or the totem was buried. Both now step aside when a held totem will fire,
+  as `docs/MECHANICS.md` always said.
+- **Server crash fixed.** An old grave drifting into a full graveyard removed a looted stone from the
+  list the sweep was walking (`ConcurrentModificationException`). It walks a copy now.
+- **Headstones rise where the player died.** Console commands run in the overworld, so Nether, End and
+  gathering-world graves got their headstone and hitbox in the overworld at the same coordinates, where
+  others could open them after 48 hours. On the first start old strays are flagged and cleared once
+  their chunk loads (right-clicking one removes it too), and the real headstone goes up at the grave. A
+  gathering-world reset re-raises headstones in cleared chunks.
+- **One Gravekeeper per yard, however large.** The search box was fixed at 24 blocks while the keeper
+  patrols the whole pen, so in pens over about 55 wide he was "lost" and another invulnerable one was
+  raised every pass. The box follows the fence (`KeeperReach`); extras are removed on the next pass.
+  Keeper dialogs measure to the fence and use the nearest yard.
+- **Wind charges and Wind Burst no longer delete blocks** in active sanctuaries. Base repair only acts on
+  explosions that break blocks.
+- **Repairs can't empty a fuel bank.** Unbreakable blocks (nether portals: top price, but any TNT
+  removes them) are never journaled, and one anchor spends at most `baseRepairDailyFuelHours` (new, 24)
+  on repairs per day (`/sanctuary set repair.dailyFuelHours`).
+- **Graveyards only on your own ground.** The ritual accepted the nearest anchor at any distance, so an
+  anchor owner could wall off spawn or a neighbour's base for good. In survival the whole pen must lie
+  inside the player's own active sanctuary and on no one else's Flan claim. Creative is unchanged.
+- **Anchor claims keep their size.** Co-Owner includes Flan's `edit_claim`, which on an admin claim
+  means free, unlimited `/flan expand`. The mod now answers no to that permission inside anchor claims
+  through Flan's own check event. Trusting friends still works; admins can still resize. A claim that
+  was already expanded keeps its size until its anchor goes dormant or is broken.
+
 ## 0.8.14.0
 
 **Achievements, with rewards by mail.** Sanctuary now ships its own advancement tab ("Sanctuary") and

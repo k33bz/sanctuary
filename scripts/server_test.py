@@ -312,8 +312,12 @@ def run(s, results, has_repair):
 
 def repair_scenarios(s, check):
     # Keep the test areas loaded without a player, and make repairs quick.
-    for area in ("-16 -16 80 32", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
+    for area in ("-16 -16 80 80", "1012 -16 1048 32", "288 -16 320 32", "-316 -16 -284 16"):
         s.send(f"forceload add {area}")
+    # The seeded anchors need a head standing on their spot: since 0.8.16 the sweep ends an anchor
+    # whose crystal is gone from a loaded chunk. Same tick as the forceload, so no sweep gets between.
+    for x in (0, 1000):
+        s.send(f"setblock {x} -60 0 minecraft:player_head")
     for t, sec in ((0, 1), (1, 3), (2, 5), (3, 6)):
         s.send(f"sanctuary set repair.tier{t}.delaySeconds {sec}")
     s.send("sanctuary set repair.maxPerTick 256")
@@ -378,6 +382,20 @@ def repair_scenarios(s, check):
     check("outside: vanilla drops", s.test(items_near(302, 20)))
     time.sleep(10)
     check("outside: not rebuilt", all_are(s, gone, 20, "minecraft:air"), f"({len(gone)} hole(s))")
+
+    # 5b. A wind charge breaks nothing in vanilla, so nothing may vanish in a sanctuary either.
+    wall(s, 40, 60)
+    time.sleep(1)
+    for x in (40, 42, 44):
+        s.send(f"summon minecraft:wind_charge {x}.5 -58.5 57 {{Motion:[0.0,0.0,1.0]}}")
+    time.sleep(3)
+    check("repair: wind charges leave the wall standing", holes(s, 40, 60) == [])
+
+    # 5c. A crystal that leaves the world without being broken by a player ends its sanctuary.
+    s.drain()
+    s.send("setblock 1000 -60 0 minecraft:air")
+    check("anchor: ends when its crystal is gone",
+          s.wait_for(r"Anchor at 1000,0 lost its crystal", 20) is not None)
 
 
 

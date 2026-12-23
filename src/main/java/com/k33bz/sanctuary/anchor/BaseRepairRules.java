@@ -130,6 +130,31 @@ public final class BaseRepairRules {
         return AnchorFuel.hoursLeft(expiry, now) - costHours >= reserveHours;
     }
 
+    /** The 24-hour window (in game time) that {@code now} falls in, for the daily repair budget. */
+    public static long day(long now) {
+        return Math.floorDiv(now, Math.round(24 * AnchorFuel.TICKS_PER_HOUR));
+    }
+
+    /** Hours already spent in window {@code today}, given what was last recorded and for which window. */
+    public static double spentToday(long recordedDay, double recordedSpent, long today) {
+        return recordedDay == today ? Math.max(0.0, recordedSpent) : 0.0;
+    }
+
+    /**
+     * May this anchor spend {@code costHours} more on repairs today? The budget stops outsiders from
+     * emptying a fuel bank by feeding their own expensive blocks to TNT inside the radius; what does
+     * not fit waits for the next window. {@code capHours <= 0} = no limit. A single block dearer
+     * than the whole budget is still allowed as the day's first, or it would wait forever.
+     */
+    public static boolean withinDailyCap(long recordedDay, double recordedSpent, long today,
+                                         double costHours, double capHours) {
+        if (capHours <= 0) {
+            return true;
+        }
+        double spent = spentToday(recordedDay, recordedSpent, today);
+        return spent + costHours <= capHours + 1e-9 || (spent == 0.0 && costHours > capHours);
+    }
+
     /** The expiry after paying {@code costHours} (exempt anchors are untouched). */
     public static long paidExpiry(long expiry, double costHours) {
         if (AnchorFuel.isExempt(expiry)) {

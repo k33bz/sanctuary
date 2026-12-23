@@ -41,6 +41,69 @@ public final class FlanIntegration {
     }
 
     /**
+     * Keep anchor claims at the size we made them. The anchor owner is in the claim's Co-Owner group,
+     * and Flan's default Co-Owner may do everything, including {@code edit_claim}. On an admin claim
+     * that means {@code /flan expand} with no claim-block charge and no limit: free land, over other
+     * people's builds. Denying the permission on the group would not hold, because the same group can
+     * edit permissions, so the answer is given in Flan's own permission check instead. Trusting
+     * friends ({@code edit_perms}) is untouched. Admins ({@code sanctuary.anchor.admin}, or op) may
+     * still resize. Call once at start-up, only when Flan is present.
+     */
+    public static void registerClaimGuard() {
+        try {
+            io.github.flemmli97.flan.api.fabric.PermissionCheckEvent.CHECK.register((player, permission, pos) -> {
+                if (player == null || pos == null
+                        || !io.github.flemmli97.flan.api.permission.BuiltinPermission.EDITCLAIM.equals(permission)
+                        || me.lucko.fabric.api.permissions.v0.Permissions.check(player, "sanctuary.anchor.admin", 2)
+                        || !(player.level() instanceof ServerLevel level)) {
+                    return net.minecraft.world.InteractionResult.PASS;
+                }
+                io.github.flemmli97.flan.claim.Claim claim =
+                        io.github.flemmli97.flan.claim.ClaimStorage.get(level).getClaimAt(pos);
+                return claim != null && isAnchorClaim(String.valueOf(claim.getClaimID()))
+                        ? net.minecraft.world.InteractionResult.FAIL : net.minecraft.world.InteractionResult.PASS;
+            });
+        } catch (Throwable t) {
+            Sanctuary.LOGGER.warn("[sanctuary] Could not guard anchor claims against resizing", t);
+        }
+    }
+
+    private static boolean isAnchorClaim(String claimId) {
+        for (AnchorState.PlacedAnchor a : AnchorState.get().anchors) {
+            if (claimId.equals(a.flanClaimId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * May {@code player} build on every column of this rectangle at height {@code y}, as far as Flan
+     * is concerned? Unclaimed land counts as yes. Fails closed: an error means no.
+     */
+    public static boolean canBuildAll(ServerLevel level, net.minecraft.server.level.ServerPlayer player,
+                                      int minX, int maxX, int minZ, int maxZ, int y) {
+        try {
+            io.github.flemmli97.flan.claim.ClaimStorage storage =
+                    io.github.flemmli97.flan.claim.ClaimStorage.get(level);
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    io.github.flemmli97.flan.claim.Claim claim = storage.getClaimAt(pos.set(x, y, z));
+                    if (claim != null && !claim.canInteract(player,
+                            io.github.flemmli97.flan.api.permission.BuiltinPermission.PLACE, pos.immutable(), false)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            Sanctuary.LOGGER.warn("[sanctuary] Flan build check failed", t);
+            return false;
+        }
+    }
+
+    /**
      * Ensure the anchor has its claim. Creates one if nothing covers the crystal; adopts a legacy
      * admin claim of exactly our footprint (stores its id, hands it to the owner). Never touches a
      * claim that isn't ours. Returns true if the anchor is covered by its own claim afterwards.

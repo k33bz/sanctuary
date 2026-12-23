@@ -8,7 +8,8 @@ to vanilla. The world ships with one at spawn; every other one is player-made.
 1. Gather **Wild Essence** from the frontier and **craft** a **Sanctuary Crystal** through the
    chain below. (As of 0.8.0 there is no crystal mob-drop — the crystal is craft-only.)
 2. Place it. That's the anchor — a spinning crystal head protecting r128.
-3. Breaking it drops the crystal back.
+3. Breaking it drops the crystal back and ends the sanctuary. So does anything else that knocks the
+   crystal loose (water, a piston, a blast): the sanctuary ends within a few seconds.
 
 ## Crafting a sanctuary
 
@@ -90,7 +91,8 @@ blocks other players break (logged for admins), and leaf decay or melting ice. F
 - **Flan**: active anchors auto-carry a grief-protection claim over the core (`flanClaimRadius`,
   16 by default). It is a server (admin) claim, so it costs you no claim blocks, and you are made
   a **Co-Owner** of it, so you can build there and trust friends with Flan's own groups
-  (`/flan group players add Co-Owner <player>`). Released on dormancy. If the core overlaps another claim, Flan refuses it and the server log says so.
+  (`/flan group players add Co-Owner <player>`). The claim's size is fixed: only admins
+  (`sanctuary.anchor.admin`, or op) can resize it. Released on dormancy. If the core overlaps another claim, Flan refuses it and the server log says so.
 - **Permissions**: `sanctuary.anchor.create / .break / .admin` via fabric-permissions-api —
   LuckPerms-ready, safe defaults without it.
 - **Renewable dragon eggs**: enable the bundled `dragon drops` VT pack

@@ -69,6 +69,13 @@ public final class Graves {
         public List<JsonElement> items = new ArrayList<>();
         /** displays spawned flag — false when the grave moved and old displays may linger. */
         public boolean displaysFresh;
+        /**
+         * True once this grave's headstone has been raised in the grave's own dimension (0.8.16).
+         * Older graves outside the overworld had theirs raised in the overworld at the same XYZ.
+         */
+        public boolean displaysInOwnDim;
+        /** A pre-0.8.16 headstone still stands in the overworld and must be cleared once loaded. */
+        public boolean overworldGhost;
         /** Death-cause category id ({@link GraveEpitaph.Cause}); null on legacy graves = generic. */
         public String deathCause;
         /** Killer mob name for a MOB death (e.g. "skeleton"); null otherwise. */
@@ -147,8 +154,61 @@ public final class Graves {
             if (store == null) {
                 store = new Store();
             }
+            markMisplacedHeadstones(store);
         }
         return store;
+    }
+
+    /**
+     * Upgrade step for graves saved before 0.8.16: outside the overworld their headstone went up in
+     * the overworld. Flag the stray for removal and have the sweep raise a real one at the grave.
+     */
+    private static void markMisplacedHeadstones(Store s) {
+        for (Grave g : s.graves) {
+            if (g != null && !g.displaysInOwnDim && !OVERWORLD.equals(g.dim)) {
+                g.displaysInOwnDim = true;
+                g.overworldGhost = true;
+                g.displaysFresh = false;
+                dirty = true;
+            }
+        }
+    }
+
+    private static final String OVERWORLD = "minecraft:overworld";
+
+    /** Is this grave in {@code level}'s dimension? */
+    public static boolean isIn(Grave grave, net.minecraft.world.level.Level level) {
+        return level.dimension().identifier().toString().equals(grave.dim);
+    }
+
+    /** Remove a headstone cluster (all entities sharing {@code tag}) standing around {@code part}. */
+    public static void discardStray(ServerLevel level, net.minecraft.world.entity.Entity part, String tag) {
+        for (var e : level.getEntities((net.minecraft.world.entity.Entity) null,
+                part.getBoundingBox().inflate(3.0), x -> x.entityTags().contains(tag))) {
+            e.discard();
+        }
+    }
+
+    /**
+     * The gathering world was remade: every headstone in the cleared chunks is gone although the
+     * graves themselves live on in the store. Have the sweep raise them again.
+     */
+    public static void markDisplaysLost(String dim) {
+        boolean any = false;
+        for (Grave g : store().graves) {
+            if (Objects.equals(g.dim, dim) && !g.looted && !g.heldByKeeper) {
+                g.displaysFresh = false;
+                any = true;
+            }
+        }
+        if (any) {
+            save();
+        }
+    }
+
+    /** Loaded, entities included: headstones are entities, and those load after their chunk. */
+    private static boolean entitiesReady(ServerLevel level, BlockPos pos) {
+        return level.isLoaded(pos) && level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.pack(pos));
     }
 
     /**
@@ -431,6 +491,7 @@ public final class Graves {
                 "summon minecraft:interaction %.2f %.2f %.2f {Tags:[\"%s\",\"%s\"],width:0.9f,height:1.4f}",
                 grave.x, grave.y, grave.z, GRAVE_TAG, tag));
         grave.displaysFresh = true;
+        grave.displaysInOwnDim = true;
     }
 
     public static void killDisplays(ServerLevel level, Grave grave) {
@@ -749,19 +810,32 @@ public final class Graves {
                 }
             }
         }
-        for (Grave grave : store().graves) {
-            if (GraveLifecycle.isDriftDue(now, grave.diedAtMs, grave.looted, grave.inGraveyard,
-                    grave.heldByKeeper, cfg.graveDriftHours)) {
-                if (moveToYard(server, grave, null)) {
+        // A copy: drifting into a full yard evicts a looted stone from the live list, and changing the
+        // list under a for-each throws on the next step (it stopped the whole server).
+        for (Grave grave : new ArrayList<>(store().graves)) {
+            if (!store().graves.contains(grave)) {
+                continue; // evicted earlier in this very pass
+            }
+            if (grave.overworldGhost) {
+                ServerLevel over = server.overworld();
+                if (entitiesReady(over, BlockPos.containing(grave.x, grave.y, grave.z))) {
+                    killDisplays(over, grave);
+                    grave.overworldGhost = false;
+                    grave.displaysFresh = false; // the tag is shared: raise the real one again
                     dirty = true;
-                    notifyOwner(server, grave, "Your remains were carried to the sanctuary graveyard.");
-                    com.k33bz.sanctuary.metrics.GraveEventLog.record("drifted", grave.id,
-                            grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
-                            grave.items.size(), null, false);
                 }
+            }
+            // (A grave that is due but has nowhere to drift to still needs its headstone below.)
+            if (GraveLifecycle.isDriftDue(now, grave.diedAtMs, grave.looted, grave.inGraveyard,
+                    grave.heldByKeeper, cfg.graveDriftHours) && moveToYard(server, grave, null)) {
+                dirty = true;
+                notifyOwner(server, grave, "Your remains were carried to the sanctuary graveyard.");
+                com.k33bz.sanctuary.metrics.GraveEventLog.record("drifted", grave.id,
+                        grave.ownerName, grave.dim, grave.x, grave.y, grave.z,
+                        grave.items.size(), null, false);
             } else if (!grave.looted && !grave.heldByKeeper && !grave.displaysFresh) {
                 ServerLevel level = levelOf(server, grave.dim);
-                if (level != null && level.isLoaded(BlockPos.containing(grave.x, grave.y, grave.z))) {
+                if (level != null && entitiesReady(level, BlockPos.containing(grave.x, grave.y, grave.z))) {
                     spawnDisplays(level, grave);
                     dirty = true;
                 }
@@ -1191,8 +1265,8 @@ public final class Graves {
         if (cfg == null || !cfg.gravesEnabled || store().yards.isEmpty()) {
             return;
         }
-        int reach = Gravekeeper.KEEPER_REACH;
         for (Yard yard : store().yards) {
+            int reach = Gravekeeper.reach(yard);
             ServerLevel level = levelOf(server, yard.dim);
             BlockPos center = new BlockPos(yard.x, yard.y, yard.z);
             if (level != null && loadCold && !level.isLoaded(center)) {
@@ -1257,8 +1331,8 @@ public final class Graves {
         if (yards.isEmpty()) {
             lines.add("No consecrated yards.");
         }
-        int reach = Gravekeeper.KEEPER_REACH;
         for (Yard y : yards) {
+            int reach = Gravekeeper.reach(y);
             boolean hasBounds = GraveyardSmite.hasBounds(y.bMinX, y.bMaxX);
             String bounds = hasBounds
                     ? String.format(Locale.ROOT, "bounds [%d..%d]x[%d..%d]", y.bMinX, y.bMaxX, y.bMinZ, y.bMaxZ)
@@ -1356,15 +1430,34 @@ public final class Graves {
         return best;
     }
 
+    /**
+     * The NEAREST yard whose grounds are within {@code range} of the player. Measured to the fence,
+     * not the centre, so a keeper at the far end of a large yard still answers; and nearest rather
+     * than first-in-list, so with two yards close together the keeper you click is the one who acts.
+     */
     public static Yard yardNear(ServerPlayer player, double range) {
         String dim = player.level().dimension().identifier().toString();
+        Yard best = null;
+        double bestSq = range * range;
+        double bestCenterSq = Double.MAX_VALUE;
         for (Yard yard : store().yards) {
-            if (Objects.equals(yard.dim, dim)
-                    && player.distanceToSqr(yard.x + 0.5, yard.y + 0.5, yard.z + 0.5) < range * range) {
-                return yard;
+            if (!Objects.equals(yard.dim, dim)) {
+                continue;
+            }
+            double dy = player.getY() - (yard.y + 0.5);
+            double flat = GraveyardSmite.hasBounds(yard.bMinX, yard.bMaxX)
+                    ? KeeperReach.distSqToFootprint(player.getX(), player.getZ(),
+                            yard.bMinX, yard.bMaxX, yard.bMinZ, yard.bMaxZ)
+                    : KeeperReach.distSqToFootprint(player.getX(), player.getZ(), yard.x, yard.x, yard.z, yard.z);
+            double sq = flat + dy * dy;
+            double centerSq = player.distanceToSqr(yard.x + 0.5, yard.y + 0.5, yard.z + 0.5);
+            if (sq < bestSq || (sq == bestSq && best != null && centerSq < bestCenterSq)) {
+                best = yard;
+                bestSq = sq;
+                bestCenterSq = centerSq;
             }
         }
-        return null;
+        return best;
     }
 
     // --- claiming ---
@@ -1377,6 +1470,10 @@ public final class Graves {
             return;
         }
         CLAIM_COOLDOWN.put(player.getUUID() + grave.id, now);
+        ServerLevel level = (ServerLevel) player.level();
+        if (!isIn(grave, level)) {
+            return; // a grave is only ever opened where it lies
+        }
         if (grave.looted) {
             player.sendSystemMessage(Component.literal("Only memories remain here.")
                     .withStyle(ChatFormatting.DARK_GRAY));
@@ -1403,7 +1500,6 @@ public final class Graves {
                 StatBoards.addScore(player, "sanct_toll", fee);
             }
         }
-        ServerLevel level = (ServerLevel) player.level();
         int restored = restoreItems(player, grave);
         restoreGround(level, grave); // put the plot ground back + clear its flower when looted
         grave.looted = true;
@@ -1578,7 +1674,9 @@ public final class Graves {
 
     public static void run(ServerLevel level, String command) {
         var server = level.getServer();
+        // withLevel: the server's own command source always stands in the overworld, so without it a
+        // Nether, End or gathering-world grave raised its headstone in the overworld.
         server.getCommands().performPrefixedCommand(
-                server.createCommandSourceStack().withSuppressedOutput(), command);
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 }

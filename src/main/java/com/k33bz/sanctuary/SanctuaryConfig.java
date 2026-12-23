@@ -346,6 +346,8 @@ public class SanctuaryConfig {
     public List<Double> baseRepairTierCostHours = new ArrayList<>(List.of(0.001, 0.005, 0.05, 0.5));
     // Repairs never spend a fueled anchor below this many hours (never tip it into dormancy).
     public double baseRepairFuelReserveHours = 1.0;
+    /** Most fuel (hours) one anchor may spend on repairs per 24 h; the rest waits. 0 = no limit. */
+    public double baseRepairDailyFuelHours = 24.0;
     public int baseRepairMaxPerTick = 8;              // rebuilds per second, server-wide
     public int baseRepairMaxQueue = 20000;            // journal cap (oldest dropped past it)
     public boolean baseRepairLogPlayerBreaks = true;  // log non-owner block breaks in sanctuaries

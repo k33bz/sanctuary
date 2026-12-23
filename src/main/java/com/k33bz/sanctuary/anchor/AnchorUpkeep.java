@@ -14,10 +14,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AbstractSkullBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -33,8 +36,12 @@ public final class AnchorUpkeep {
     private AnchorUpkeep() {
     }
 
-    /** Last known active-state per anchor (keyed by packed block pos), for transition detection. */
-    private static final Map<Long, Boolean> LAST_ACTIVE = new HashMap<>();
+    /**
+     * Last known active-state per anchor (keyed by anchor id), for transition detection. Keyed by id
+     * and not by position: a crystal broken and re-placed on the same block is a NEW anchor and must
+     * go through "became active" again, or it gets no Flan claim and no spinning shell.
+     */
+    private static final Map<String, Boolean> LAST_ACTIVE = new HashMap<>();
 
     public static void register() {
         UseBlockCallback.EVENT.register(AnchorUpkeep::onUseBlock);
@@ -50,7 +57,7 @@ public final class AnchorUpkeep {
         if (!(level.getBlockState(pos).getBlock() instanceof AbstractSkullBlock)) {
             return InteractionResult.PASS;
         }
-        AnchorState.PlacedAnchor anchor = AnchorState.get().anchorAt(pos);
+        AnchorState.PlacedAnchor anchor = AnchorState.get().anchorAt(level, pos);
         if (anchor == null) {
             return InteractionResult.PASS;
         }
@@ -169,6 +176,63 @@ public final class AnchorUpkeep {
 
     private static int sweepCounter = 0;
 
+    /**
+     * The one way an anchor ends: unregister it, remove its label and shell, release its Flan claim
+     * and forget its sweep state. Used when a player breaks the crystal and when the sweep finds the
+     * crystal gone.
+     */
+    public static void dissolve(MinecraftServer server, AnchorState.PlacedAnchor a) {
+        BlockPos pos = BlockPos.containing(a.x, a.y, a.z);
+        AnchorState.get().unregister(a);
+        LAST_ACTIVE.remove(a.id);
+        AnchorInteraction.removeDisplays(server, pos);
+        SanctuaryConfig cfg = Sanctuary.CONFIG;
+        if (cfg != null && cfg.flanIntegration && FlanIntegration.available()) {
+            FlanIntegration.removeClaim(server.overworld(), pos, cfg.flanClaimRadius, a);
+        }
+    }
+
+    /**
+     * A block was just placed at {@code pos}. If an anchor was still registered there, its crystal is
+     * already gone (nothing can be placed into a standing head), so the entry is a leftover: end it
+     * now, before an ordinary head in the same spot can pass for the crystal.
+     */
+    public static void onBlockPlaced(ServerLevel level, BlockPos pos) {
+        AnchorState.PlacedAnchor a = AnchorState.get().anchorAt(level, pos);
+        if (a != null && !a.isLegacy()) {
+            dissolve(level.getServer(), a);
+        }
+    }
+
+    /**
+     * Has this anchor's crystal left the world? Only a player breaking it fires the block-break
+     * event; water, pistons and explosions pop the head off silently, which used to leave the
+     * sanctuary running with no block to break while the crystal was free to found another one.
+     * Answers false unless every scaling dimension has the spot loaded and none holds a head or
+     * beacon there, so an unloaded chunk never costs anyone their sanctuary.
+     */
+    private static boolean crystalGone(MinecraftServer server, SanctuaryConfig cfg, AnchorState.PlacedAnchor a) {
+        if (a.isLegacy()) {
+            return false; // no recorded height: there is no block to look at
+        }
+        BlockPos pos = BlockPos.containing(a.x, a.y, a.z);
+        boolean looked = false;
+        for (ServerLevel level : server.getAllLevels()) {
+            if (!cfg.isScalingDimension(level)) {
+                continue;
+            }
+            if (!level.isLoaded(pos)) {
+                return false;
+            }
+            looked = true;
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof AbstractSkullBlock || state.is(Blocks.BEACON)) {
+                return false;
+            }
+        }
+        return looked;
+    }
+
     /** Called once per player-tick interval (~1s). Cheap: the real sweep runs every ~5s. */
     public static void tick(MinecraftServer server, SanctuaryConfig cfg) {
         ServerLevel overworld = server.overworld();
@@ -180,10 +244,17 @@ public final class AnchorUpkeep {
         long now = AnchorState.NOW;
         boolean flan = cfg.flanIntegration && FlanIntegration.available();
 
-        for (AnchorState.PlacedAnchor a : AnchorState.get().anchors) {
+        // A copy: dissolving an anchor removes it from the live list.
+        for (AnchorState.PlacedAnchor a : new ArrayList<>(AnchorState.get().anchors)) {
             BlockPos pos = BlockPos.containing(a.x, a.y, a.z);
+            if (crystalGone(server, cfg, a)) {
+                Sanctuary.LOGGER.info("[sanctuary] Anchor at {},{} lost its crystal without being broken"
+                        + " (water, piston or blast); the sanctuary ends", pos.getX(), pos.getZ());
+                dissolve(server, a);
+                continue;
+            }
             boolean active = a.isActive(now);
-            Boolean last = LAST_ACTIVE.put(pos.asLong(), active);
+            Boolean last = LAST_ACTIVE.put(a.id, active);
             refreshLabel(server, a, now);
             // Low fuel warning: the crystal smokes through its final 24 hours, harder under 6.
             double h = a.hoursLeft(now);

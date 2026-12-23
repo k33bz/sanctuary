@@ -39,7 +39,8 @@ a week a flower blooms (rarely a wither rose — mind the thorns). The grave blo
 
 ## Graveyards & the Gravekeeper
 
-**Consecration ritual** (survival, no commands): inside your *own* sanctuary, fence a pen —
+**Consecration ritual** (survival, no commands): inside your *own* living sanctuary (the whole pen
+must lie within its radius, and on no one else's Flan claim), fence a pen —
 9×9 up to 81×81, gate allowed — and build an iron golem body crowned with a **skeleton or
 wither skeleton skull**. The effigy is consumed; the **Gravekeeper** rises, a still cleric
 standing vigil over his grounds. One graveyard per sanctuary. (Admins: `/sanctuarygraveyard set`.)

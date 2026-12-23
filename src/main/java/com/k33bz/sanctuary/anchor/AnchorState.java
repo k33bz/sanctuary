@@ -4,7 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -59,6 +61,9 @@ public class AnchorState {
          * Null on legacy entries (removal then falls back to an exact-footprint match).
          */
         public String flanClaimId;
+        /** Repair fuel spent in 24 h window {@code repairDay} (see {@code baseRepairDailyFuelHours}). */
+        public long repairDay;
+        public double repairSpentHours;
 
         public PlacedAnchor() {
         }
@@ -67,6 +72,11 @@ public class AnchorState {
             this.x = x;
             this.z = z;
             this.radius = radius;
+        }
+
+        /** Written before anchors recorded a height and an owner. */
+        public boolean isLegacy() {
+            return AnchorRules.isLegacy(y, ownerId);
         }
 
         public boolean isExempt() {
@@ -179,39 +189,37 @@ public class AnchorState {
         return best;
     }
 
-    /** The placed anchor at this block position, or {@code null}. */
-    public PlacedAnchor anchorAt(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
+    /**
+     * The placed anchor whose own block is {@code pos} in {@code level}, or {@code null}. Anchors
+     * only exist in the scaling dimension(s), and the height must match: a block that merely shares
+     * the X/Z (another dimension, another Y) is not the anchor. See {@link AnchorRules#isAnchorBlock}.
+     */
+    public PlacedAnchor anchorAt(Level level, BlockPos pos) {
+        if (Sanctuary.CONFIG == null || !Sanctuary.CONFIG.isScalingDimension(level)) {
+            return null;
+        }
         for (PlacedAnchor a : anchors) {
-            if (near(a, px, pz)) {
+            if (AnchorRules.isAnchorBlock(a.x, a.y, a.z, a.isLegacy(), pos.getX(), pos.getY(), pos.getZ())) {
                 return a;
             }
         }
         return null;
     }
 
-    /** Remove any anchor at this position (idempotent). */
-    public void ensureUnregistered(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
-        if (anchors.removeIf(a -> near(a, px, pz))) {
+    public boolean isAnchor(Level level, BlockPos pos) {
+        return anchorAt(level, pos) != null;
+    }
+
+    /** Remove this anchor from the registry. World clean-up is {@link AnchorUpkeep#dissolve}'s job. */
+    void unregister(PlacedAnchor anchor) {
+        if (anchors.remove(anchor)) {
             save();
-            Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor removed at {},{}", pos.getX(), pos.getZ());
+            Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor removed at {},{}",
+                    (int) Math.floor(anchor.x), (int) Math.floor(anchor.z));
         }
     }
 
-    public boolean isAnchor(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
-        for (PlacedAnchor a : anchors) {
-            if (near(a, px, pz)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
+    /** Column test, for the one-anchor-per-column rule in {@link #ensureRegistered} only. */
     private static boolean near(PlacedAnchor a, double px, double pz) {
         return Math.abs(a.x - px) < 0.51 && Math.abs(a.z - pz) < 0.51;
     }
@@ -301,7 +309,7 @@ public class AnchorState {
 
     public void save() {
         try {
-            Files.writeString(path(), GSON.toJson(this));
+            StoreIO.writeAtomic(path(), GSON.toJson(this));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save anchors", e);
         }

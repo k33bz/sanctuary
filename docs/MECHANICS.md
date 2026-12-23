@@ -459,6 +459,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `baseRepairEnabled` / `baseRepairDefaultMode` | true / NORMAL | §12 |
 | `baseRepairTierHardness` / `baseRepairPreciousBlocks` | [0.6, 2, 5] / diamond, emerald, netherite, gold, iron, lapis blocks, ancient debris, beacon, conduit, crying obsidian, respawn anchor, lodestone | §12 |
 | `baseRepairTierDelaySeconds` / `baseRepairTierCostHours` | [60, 300, 1800, 14400] / [0.001, 0.005, 0.05, 0.5] | §12 |
+| `baseRepairDailyFuelHours` | 24.0 | §12 — most fuel one anchor spends on repairs per 24 h (0 = no limit) |
 | `baseRepairFuelReserveHours` / `baseRepairMaxPerTick` / `baseRepairMaxQueue` / `baseRepairLogPlayerBreaks` | 1.0 / 8 / 20000 / true | §12 |
 | `mobScaling.enabled` | true | §2 |
 | `mobScaling.{health,damage,speed,xp,follow}PerBlock` + `…MaxMultiplier` | see §2 table | §2 |
@@ -498,13 +499,14 @@ Inside an **active** sanctuary (overworld), damage that is not the anchor owner'
 *journaled* instead of dropped, and the sanctuary rebuilds it later, paying out of its fuel bank.
 Pure rules: `BaseRepairRules` (tested in `BaseRepairRulesTest`); plumbing: `BaseRepair`.
 
-**Journaled causes:** explosions (unless the owner lit them), mobs breaking blocks through
+**Journaled causes:** explosions that break blocks (unless the owner lit them; wind charges and Wind
+Burst break nothing in vanilla and are left alone), mobs breaking blocks through
 `Level.destroyBlock` (withers, ravagers, siege frame-smashers), zombies breaking doors, farmland
 trampled by anything but the owner, blocks burned by fire, enderman theft when
 `endermanCloneNotSteal` is off.
 
 **Never journaled:** blocks with block entities (chests, shulkers, signs, beds, heads) break
-exactly as vanilla, contents and all. Also never: TNT, fluids, fire, the anchor itself, farmland
+exactly as vanilla, contents and all. Also never: TNT, fluids, fire, the anchor itself, unbreakable blocks (nether portals), farmland
 drying out on its own, leaf decay, ice/snow melt (restoring those loops). Blocks broken by
 *other players* are **logged, not rebuilt** (`player_break` in `config/sanctuary_repair_logs/`).
 
@@ -532,6 +534,7 @@ delay(tier, mode) = max(1 s, baseRepairTierDelaySeconds[tier] × mode.delay)
 cost(tier, mode)  = baseRepairTierCostHours[tier] × mode.fuel          (hours of anchor fuel)
 rebuild iff  due ∧ chunk loaded ∧ anchor active ∧ mode ≠ Off
             ∧ fuelLeft − cost ≥ baseRepairFuelReserveHours   (eternal anchors: always, free)
+            ∧ repair fuel spent today + cost ≤ baseRepairDailyFuelHours   (eternal: no limit)
             ∧ no living entity in the block
             ∧ spot still holds what the damage left (air, dirt, or anything replaceable)
 ```
@@ -545,6 +548,11 @@ a ravager tramples through 30 stone bricks (1.5 → tier 1) and 10 planks (2.0 �
 bricks and planks come back after 5 min for 40 × 0.005 = 0.2 h; the door after 30 min for
 2 × 0.05 = 0.1 h. Total 0.3 h of a 24 h emerald-block day. On Turbo the same repair lands in
 30 s / 3 min and costs 0.9 h.
+
+**Daily budget.** One anchor spends at most `baseRepairDailyFuelHours` (24 h) of fuel on repairs per
+24 hours of game time; what does not fit waits for the next day. Without it an outsider could empty a
+64-day bank by blowing up their own expensive blocks inside the radius. `/sanctuary set
+repair.dailyFuelHours 0` removes the limit.
 
 Rebuilds happen only where the chunk is loaded; overdue repairs land as soon as someone comes
 near. At most `baseRepairMaxPerTick` blocks per second server-wide. The journal persists in

@@ -61,12 +61,15 @@ public final class Gravekeeper {
     private static final String COURIER_TAG = "sanctuary_courier";
 
     /**
-     * Horizontal radius around a yard center within which a keeper is considered to be tending it —
+     * Horizontal radius around a yard centre within which a keeper is considered to be tending it:
      * used BOTH for the self-heal's exactly-one dedup and for the smite's keeper-presence check, so
-     * a keeper anywhere near the yard (not just at an exact spot) counts. Generous on purpose: a
-     * keeper is a keeper. Kept larger than the max sane smite margin.
+     * a keeper anywhere near the yard (not just at an exact spot) counts. Generous on purpose, and
+     * it grows with the pen ({@link KeeperReach#of}).
      */
-    public static final int KEEPER_REACH = 24;
+    public static int reach(Graves.Yard yard) {
+        return KeeperReach.of(GraveyardSmite.hasBounds(yard.bMinX, yard.bMaxX), yard.x, yard.z,
+                yard.bMinX, yard.bMaxX, yard.bMinZ, yard.bMaxZ);
+    }
 
     /** Active courier theater runs, animated every server tick. */
     private static final List<Run> RUNS = new ArrayList<>();
@@ -92,16 +95,17 @@ public final class Gravekeeper {
      */
     public static void spawnKeeper(ServerLevel level, Graves.Yard yard) {
         // Idempotent + the SINGLE source of the "exactly one keeper per yard" invariant (0.8.3.3):
-        // DISCARD every tagged keeper-entity within KEEPER_REACH of the yard center (full Y column)
+        // DISCARD every tagged keeper-entity within reach of the yard center (full Y column)
         // FIRST, then summon exactly one. Uses direct discard() — NOT the /kill command — so removing
         // strays fires NO death event and broadcasts NO "Gravekeeper was killed" message (the chat
         // spam the self-heal caused when it culled duplicates). discard() is silent: no death, no
         // loot, no message. NOT type-scoped to villager — a keeper struck by NATURAL lightning BEFORE
         // the 0.8.3.1 immunity became a WITCH that KEPT the tag; those lingering tagged witches must
         // be purged too. A full-Y AABB is independent of any command source's Y.
+        int reach = reach(yard);
         net.minecraft.world.phys.AABB reachBox = new net.minecraft.world.phys.AABB(
-                yard.x - KEEPER_REACH, level.getMinY(), yard.z - KEEPER_REACH,
-                yard.x + 1 + KEEPER_REACH, level.getMaxY(), yard.z + 1 + KEEPER_REACH);
+                yard.x - reach, level.getMinY(), yard.z - reach,
+                yard.x + 1 + reach, level.getMaxY(), yard.z + 1 + reach);
         for (Mob stray : level.getEntitiesOfClass(Mob.class, reachBox,
                 m -> m.entityTags().contains(KEEPER_TAG))) {
             stray.discard(); // silent removal — no death broadcast, no loot
@@ -445,9 +449,10 @@ public final class Gravekeeper {
             if (level == null || !level.isLoaded(center)) {
                 continue;
             }
+            int reach = reach(yard);
             net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
-                    yard.x - KEEPER_REACH, level.getMinY(), yard.z - KEEPER_REACH,
-                    yard.x + 1 + KEEPER_REACH, level.getMaxY(), yard.z + 1 + KEEPER_REACH);
+                    yard.x - reach, level.getMinY(), yard.z - reach,
+                    yard.x + 1 + reach, level.getMaxY(), yard.z + 1 + reach);
             List<Mob> keepers = level.getEntitiesOfClass(Mob.class, box,
                     m -> m.entityTags().contains(KEEPER_TAG)
                             && m instanceof net.minecraft.world.entity.npc.villager.Villager);
@@ -703,13 +708,14 @@ public final class Gravekeeper {
         boolean hasBounds = GraveyardSmite.hasBounds(yard.bMinX, yard.bMaxX);
 
         // Keeper-presence check: a keeper must be tending the grounds, but "tending" is generous — a
-        // keeper ANYWHERE within KEEPER_REACH of the yard center (full Y column) counts, whether the
+        // keeper ANYWHERE within reach of the yard center (full Y column) counts, whether the
         // mod spawned it or it was hand-placed. (Bug B: the old check reused the exact smite zone, so
         // a keeper a few blocks past the margin — or a hand-spawned one at a slightly-off spot — was
         // not recognised and the grounds went unguarded.)
+        int reach = reach(yard);
         AABB keeperBox = new AABB(
-                yard.x - KEEPER_REACH, level.getMinY(), yard.z - KEEPER_REACH,
-                yard.x + 1 + KEEPER_REACH, level.getMaxY(), yard.z + 1 + KEEPER_REACH);
+                yard.x - reach, level.getMinY(), yard.z - reach,
+                yard.x + 1 + reach, level.getMaxY(), yard.z + 1 + reach);
         List<Mob> keepers = level.getEntitiesOfClass(Mob.class, keeperBox,
                 m -> m.entityTags().contains(KEEPER_TAG));
         if (keepers.isEmpty()) {
@@ -814,7 +820,7 @@ public final class Gravekeeper {
 
     private static void run(ServerLevel level, String command) {
         level.getServer().getCommands().performPrefixedCommand(
-                level.getServer().createCommandSourceStack().withSuppressedOutput(), command);
+                level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 
     /** Vanilla night window (monster-spawn hours): dusk ~13000 to just before dawn ~23000, on the

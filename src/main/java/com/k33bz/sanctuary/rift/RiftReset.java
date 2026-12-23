@@ -389,6 +389,9 @@ public final class RiftReset {
             rw.noSave = false;
         }
         restoreForced();
+        if (clearedCount > 0) {
+            com.k33bz.sanctuary.grave.Graves.markDisplaysLost(cfg.riftDimension);
+        }
         if (!noBump) {
             store.lastResetTick = now;
             store.resetEpoch++;
@@ -409,6 +412,9 @@ public final class RiftReset {
             rw.noSave = false;
         }
         restoreForced();
+        if (clearedCount > 0 && Sanctuary.CONFIG != null) {
+            com.k33bz.sanctuary.grave.Graves.markDisplaysLost(Sanctuary.CONFIG.riftDimension);
+        }
         // Retry in ~RETRY_BACKOFF_TICKS rather than skipping a full interval, so a transient blocker (an
         // AFK player dead on the respawn screen, a slow flush) self-heals; a persistently-broken run just
         // re-aborts every ~5 min (logged), never spins per-tick.

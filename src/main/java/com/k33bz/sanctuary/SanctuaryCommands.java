@@ -100,6 +100,7 @@ public final class SanctuaryCommands {
         bool("repair", () -> cfg().baseRepairEnabled, b -> cfg().baseRepairEnabled = b);
         bool("repair.logPlayerBreaks", () -> cfg().baseRepairLogPlayerBreaks, b -> cfg().baseRepairLogPlayerBreaks = b);
         bool("anchor.flanClaimOwned", () -> cfg().flanClaimOwnedByAnchorOwner, b -> cfg().flanClaimOwnedByAnchorOwner = b);
+        num("repair.dailyFuelHours", () -> cfg().baseRepairDailyFuelHours, v -> cfg().baseRepairDailyFuelHours = v, 0, 100000);
         num("repair.fuelReserveHours", () -> cfg().baseRepairFuelReserveHours, v -> cfg().baseRepairFuelReserveHours = v, 0, 100000);
         num("repair.maxPerTick", () -> cfg().baseRepairMaxPerTick, v -> cfg().baseRepairMaxPerTick = (int) Math.round(v), 1, 1000);
         num("repair.maxQueue", () -> cfg().baseRepairMaxQueue, v -> cfg().baseRepairMaxQueue = (int) Math.round(v), 1, 1_000_000);
@@ -723,16 +724,21 @@ public final class SanctuaryCommands {
         return id;
     }
 
-    /** Placed anchor nearest the player in the XZ plane within {@code radiusSq}, optionally passing
-     *  {@code filter}; null if none in range. */
+    /** Placed anchor nearest the player within {@code radiusSq} (3D, scaling dimension only: an anchor
+     *  can't be fed or renamed from another dimension or from far below), optionally passing
+     *  {@code filter}; null if none in range. Entries without a recorded height ignore Y. */
     private static com.k33bz.sanctuary.anchor.AnchorState.PlacedAnchor nearestAnchorWithin(
             net.minecraft.server.level.ServerPlayer player, double radiusSq,
             java.util.function.Predicate<com.k33bz.sanctuary.anchor.AnchorState.PlacedAnchor> filter) {
         com.k33bz.sanctuary.anchor.AnchorState.PlacedAnchor best = null;
         double bestSq = radiusSq;
+        if (!cfg().isScalingDimension(player.level())) {
+            return null;
+        }
         for (var a : com.k33bz.sanctuary.anchor.AnchorState.get().anchors) {
             double dx = a.x - player.getX(), dz = a.z - player.getZ();
-            double sq = dx * dx + dz * dz;
+            double dy = a.isLegacy() ? 0.0 : a.y + 0.5 - player.getEyeY();
+            double sq = dx * dx + dy * dy + dz * dz;
             if (sq < bestSq && (filter == null || filter.test(a))) {
                 bestSq = sq;
                 best = a;
@@ -835,12 +841,7 @@ public final class SanctuaryCommands {
         if (name.startsWith("*")) {
             name = name.substring(1); // dialog-template sentinel (see AnchorDialog rename input)
         }
-        // Trim length and strip the section sign so names can't inject colour/format codes.
-        String clean = name.replace('§', ' ').trim();
-        if (clean.length() > 24) {
-            clean = clean.substring(0, 24).trim();
-        }
-        best.name = clean.isEmpty() ? null : clean;
+        best.name = com.k33bz.sanctuary.anchor.AnchorRules.cleanName(name);
         com.k33bz.sanctuary.anchor.AnchorState.get().save();
         player.sendOverlayMessage(Component.literal(best.name == null
                         ? "The sanctuary's name was cleared."

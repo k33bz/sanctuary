@@ -108,10 +108,15 @@ public class Sanctuary implements ModInitializer {
                     for (String tag : entity.entityTags()) {
                         if (tag.startsWith(prefix)) {
                             var grave = com.k33bz.sanctuary.grave.Graves.byId(tag.substring(prefix.length()));
-                            if (grave != null) {
+                            if (grave != null && com.k33bz.sanctuary.grave.Graves.isIn(grave, world)) {
                                 com.k33bz.sanctuary.grave.Graves.tryClaim(sp, grave, cfg);
-                                return net.minecraft.world.InteractionResult.SUCCESS;
+                            } else {
+                                // A headstone with no grave behind it here: its grave is gone, or lies
+                                // in another dimension (before 0.8.16 those stones rose in the
+                                // overworld). Sweep the stray away instead of opening a far-off grave.
+                                com.k33bz.sanctuary.grave.Graves.discardStray((ServerLevel) world, entity, tag);
                             }
+                            return net.minecraft.world.InteractionResult.SUCCESS;
                         }
                     }
                     if (entity.entityTags().contains(com.k33bz.sanctuary.grave.Gravekeeper.KEEPER_TAG)) {
@@ -128,6 +133,9 @@ public class Sanctuary implements ModInitializer {
         LOGGER.info("[sanctuary] v{} initialized (server-authoritative) for Minecraft {}", version, mc);
 
         AnchorState.get();        // load persisted sanctuary anchors (beacon + dragon egg)
+        if (com.k33bz.sanctuary.anchor.FlanIntegration.available()) {
+            com.k33bz.sanctuary.anchor.FlanIntegration.registerClaimGuard();
+        }
 
         registerPlayerTick();
         registerLethalSave();
@@ -278,7 +286,7 @@ public class Sanctuary implements ModInitializer {
                 }
                 return false;
             }
-            if (!AnchorState.get().isAnchor(pos)) {
+            if (!AnchorState.get().isAnchor(world, pos)) {
                 return true;
             }
             boolean isAnchorBlock = state.is(Blocks.BEACON) || state.getBlock() instanceof net.minecraft.world.level.block.AbstractSkullBlock;
@@ -295,19 +303,17 @@ public class Sanctuary implements ModInitializer {
         });
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
             boolean isAnchorBlock = state.is(Blocks.BEACON) || state.getBlock() instanceof net.minecraft.world.level.block.AbstractSkullBlock;
-            if (isAnchorBlock && AnchorState.get().isAnchor(pos)) {
-                AnchorState.PlacedAnchor broken = AnchorState.get().anchorAt(pos); // before unregistering
-                AnchorState.get().ensureUnregistered(pos);
+            AnchorState.PlacedAnchor broken = isAnchorBlock ? AnchorState.get().anchorAt(world, pos) : null;
+            if (broken != null) {
+                // Only a pre-crystal beacon anchor holds an egg. A beacon that merely stands in a
+                // crystal's column does not (that paid out a free egg per break).
+                boolean owesEgg = state.is(Blocks.BEACON) && broken.ownerId == null;
                 MinecraftServer server = world.getServer();
                 if (server != null) {
-                    AnchorInteraction.removeDisplays(server, pos);
+                    com.k33bz.sanctuary.anchor.AnchorUpkeep.dissolve(server, broken);
                 }
-                if (CONFIG != null && CONFIG.flanIntegration && world instanceof ServerLevel sl
-                        && com.k33bz.sanctuary.anchor.FlanIntegration.available()) {
-                    com.k33bz.sanctuary.anchor.FlanIntegration.removeClaim(sl, pos, CONFIG.flanClaimRadius, broken);
-                }
-                if (state.is(Blocks.BEACON)) {
-                    Block.popResource(world, pos, new ItemStack(Items.DRAGON_EGG)); // legacy anchors
+                if (owesEgg) {
+                    Block.popResource(world, pos, new ItemStack(Items.DRAGON_EGG));
                 }
             }
         });
@@ -558,11 +564,29 @@ public class Sanctuary implements ModInitializer {
         player.setHealth(Math.min(max, health + heal));
     }
 
+    /** Vanilla's own totem conditions ({@code LivingEntity.checkTotemDeathProtection}). */
+    private static boolean totemWillSave(ServerPlayer player, net.minecraft.world.damagesource.DamageSource source) {
+        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return false;
+        }
+        for (net.minecraft.world.InteractionHand hand : net.minecraft.world.InteractionHand.values()) {
+            if (player.getItemInHand(hand).has(net.minecraft.core.component.DataComponents.DEATH_PROTECTION)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** System 3 — spend whole levels to cancel an otherwise-lethal hit, dropping to ~1 heart. */
     private void registerLethalSave() {
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
             SanctuaryConfig cfg = CONFIG;
             if (!(entity instanceof ServerPlayer player)) {
+                return true;
+            }
+            // A held totem saves the player by itself, right after this event. Step aside: spending
+            // levels here would waste them, and sealing the inventory would bury the totem.
+            if (totemWillSave(player, source)) {
                 return true;
             }
             if (cfg.lethalSaveEnabled) {

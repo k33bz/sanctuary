@@ -417,9 +417,9 @@ public final class SanctuaryCommands {
                                         "Rift re-seed cancelled; the gathering world keeps its seed."), true);
                                 return 1;
                             })))
-                            .then(Commands.argument("seed", com.mojang.brigadier.arguments.LongArgumentType.longArg())
+                            .then(Commands.argument("seed", net.minecraft.commands.arguments.LongArgument.longArg())
                                     .executes(safe(ctx -> riftReseed(ctx,
-                                            com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "seed"))))))
+                                            net.minecraft.commands.arguments.LongArgument.getLong(ctx, "seed"))))))
                     .then(Commands.literal("reset")
                             .executes(safe(ctx -> {
                                 boolean ok = com.k33bz.sanctuary.rift.RiftReset.requestManual(false);

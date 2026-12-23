@@ -66,6 +66,15 @@ Ore, caves and terrain are untouched. To let a structure back in, add its id or 
 `riftAllowedStructures` (`#minecraft:mineshaft`, `minecraft:shipwreck`); the change applies to
 chunks generated afterwards, so pair it with a reset.
 
+**Its own seed, and re-seeding.** By default the gathering world generates from the world seed, so its
+terrain matches the overworld's. `/sanctuaryrift reseed` (or `reseed <seed>`) marks it to be remade from
+a new seed at the next server start: the dimension's save folder and the pristine snapshot are deleted,
+rift records inside it are dropped, and the overworld rifts build fresh return rifts on the next
+crossing. Nothing in the gathering world survives a re-seed, pads included. `/sanctuaryrift status` shows
+the seed and whether a re-seed is pending; `/sanctuaryrift reseed cancel` withdraws it. The seed lives in
+`config/sanctuary_rifts.json` (`seed`, 0 = follow the world seed). A monthly "new world" is this command
+followed by a restart.
+
 **Renaming the dimension.** `riftDimension` is the single source of truth in code, but the id also
 names the save folder and ships as a datapack file, so a rename takes three coordinated steps:
 

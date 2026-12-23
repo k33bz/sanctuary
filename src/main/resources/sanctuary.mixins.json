@@ -15,6 +15,7 @@
     "PortalIgnitionMixin",
     "StructureSuppressMixin",
     "FeatureSuppressMixin",
+    "ServerLevelSeedMixin",
     "ExplosionRepairMixin",
     "MobDestroyBlockMixin",
     "BreakDoorGoalMixin",

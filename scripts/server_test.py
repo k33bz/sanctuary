@@ -14,6 +14,7 @@ What it covers:
            as vanilla (contents drop, not rebuilt); a torch waits for its wall; an anchor set to
            OFF journals but never rebuilds; outside every sanctuary nothing changes from vanilla
   crash    0.8.11.2: a door-breaker Drowned loaded in water must not take the server down
+  grave    a headstone raised by the mod shows its stone slab (not air)
   report   /sanctuary heal report runs
 
 Usage: python3 scripts/server_test.py [--jar build/libs/x.jar] [--workdir build/server-test]
@@ -229,6 +230,13 @@ def setup(workdir, jar, p):
     ]}
     with open(os.path.join(workdir, "config", "sanctuary_anchors.json"), "w") as f:
         json.dump(anchors, f, indent=2)
+    # A grave whose headstone is still to be raised: the sweep draws it once its chunk is loaded.
+    grave = {"id": "ci000001", "owner": "00000000-0000-4000-8000-0000000000c1", "ownerName": "CITester",
+             "dim": "minecraft:overworld", "x": 70.5, "y": -60.0, "z": 40.5,
+             "diedAtMs": int(time.time() * 1000), "displaysInOwnDim": True,
+             "items": [{"id": "minecraft:diamond", "count": 1}]}
+    with open(os.path.join(workdir, "config", "sanctuary_graves.json"), "w") as f:
+        json.dump({"graves": [grave], "yards": []}, f, indent=2)
     return notes
 
 
@@ -297,6 +305,18 @@ def run(s, results, has_repair):
     check("achievements: every shipped advancement loaded",
           any(re.search(r"\[sanctuary\] achievements: (\d+)/\1 loaded", l) for l in s.log)
           and not any("Couldn't parse data file 'sanctuary:" in l for l in s.log))
+
+    # 9. A block state the game cannot read is only logged, and the display then shows air: 26.3
+    #    renamed the keys (Name -> id) and headstones lost their slab without anything failing.
+    s.send("forceload add 70 40")
+    slab = None
+    end = time.time() + 60
+    while slab is None and time.time() < end:
+        s.drain()
+        s.send("data get entity @e[type=minecraft:block_display,tag=sanctuary_grave,limit=1] block_state")
+        slab = s.wait_for(r"has the following entity data", 3)
+    check("grave: the headstone shows its stone slab", slab and "minecraft:stone_bricks" in slab,
+          (slab or "no headstone was raised").split("]: ")[-1])
 
     s.send("execute in sanctuary:rssworld run forceload add 4000 4000 4031 4031")
     check("worldgen: gathering-world chunks generate (bedrock floor laid)",

@@ -69,6 +69,10 @@ New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (2
   bed. Base repair, the door-frame smashers and the graveyard now check for beds themselves.
 - **Empty buckets scoop in a graveyard without a refusal.** The game now runs the pouring step for an
   empty bucket too, so "You cannot pour that" showed up although the scoop worked.
+- **Headstones show their stone slab again (26.3 and later).** Minecraft 26.3 renamed the keys of a stored
+  block state (`Name` is now `id`), and the headstone still used the old one. The game logs that and shows
+  air, so only the head and the label were left. A grave from before this update gets its slab back the
+  next time its headstone is redrawn, for instance when the epitaph ages. The server test now checks it.
 
 **Death and respawn**
 

@@ -8,7 +8,7 @@ import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -100,19 +100,27 @@ public class Sanctuary implements ModInitializer {
                 (p, world, hand, entity, hit) -> {
                     SanctuaryConfig cfg = CONFIG;
                     if (cfg == null || !cfg.gravesEnabled || world.isClientSide()
-                            || !(p instanceof ServerPlayer sp)
-                            || hand != net.minecraft.world.InteractionHand.MAIN_HAND) {
+                            || !(p instanceof ServerPlayer sp)) {
                         return net.minecraft.world.InteractionResult.PASS;
                     }
+                    // Only the main hand acts, but an off-hand click is swallowed too: passed on, it
+                    // would open the keeper's vanilla trades or use a name tag on him.
+                    boolean offHand = hand != net.minecraft.world.InteractionHand.MAIN_HAND;
                     String prefix = com.k33bz.sanctuary.grave.Graves.GRAVE_TAG + "_";
+                    // Only the hitbox: a grave robber's wraith carries a tag with the same prefix.
+                    boolean headstone = entity instanceof net.minecraft.world.entity.Interaction;
                     for (String tag : entity.entityTags()) {
-                        if (tag.startsWith(prefix)) {
+                        if (headstone && tag.startsWith(prefix)) {
+                            if (offHand) {
+                                return net.minecraft.world.InteractionResult.SUCCESS;
+                            }
                             var grave = com.k33bz.sanctuary.grave.Graves.byId(tag.substring(prefix.length()));
-                            if (grave != null && com.k33bz.sanctuary.grave.Graves.isIn(grave, world)) {
+                            if (grave != null && com.k33bz.sanctuary.grave.Graves.isIn(grave, world)
+                                    && entity.distanceToSqr(grave.x, grave.y, grave.z) <= 16.0) {
                                 com.k33bz.sanctuary.grave.Graves.tryClaim(sp, grave, cfg);
                             } else {
-                                // A headstone with no grave behind it here: its grave is gone, or lies
-                                // in another dimension (before 0.8.16 those stones rose in the
+                                // A headstone with no grave behind it here: its grave is gone, was moved,
+                                // or lies in another dimension (before 0.8.16 those stones rose in the
                                 // overworld). Sweep the stray away instead of opening a far-off grave.
                                 com.k33bz.sanctuary.grave.Graves.discardStray((ServerLevel) world, entity, tag);
                             }
@@ -120,7 +128,9 @@ public class Sanctuary implements ModInitializer {
                         }
                     }
                     if (entity.entityTags().contains(com.k33bz.sanctuary.grave.Gravekeeper.KEEPER_TAG)) {
-                        com.k33bz.sanctuary.grave.Gravekeeper.openDialog(sp, cfg);
+                        if (!offHand) {
+                            com.k33bz.sanctuary.grave.Gravekeeper.openDialog(sp, cfg);
+                        }
                         return net.minecraft.world.InteractionResult.SUCCESS;
                     }
                     return net.minecraft.world.InteractionResult.PASS;
@@ -161,6 +171,7 @@ public class Sanctuary implements ModInitializer {
         // surface. Refusing the load covers spawners and structure mobs too, not just natural spawns,
         // because every spawn path funnels through PersistentEntitySectionManager.addEntity.
         // Passive/creature mobs are untouched, so the world still has sheep and cows to farm.
+        // Enemy (not Monster): slimes, ghasts, phantoms and shulkers don't extend Monster.
         // Refuse the spawn at the gate; do NOT let it be registered and then discard it.
         //
         // WHY NOT ENTITY_LOAD + discard() (this leaked ~27 entities/second on gmc101):
@@ -186,7 +197,7 @@ public class Sanctuary implements ModInitializer {
         // happens, so the entity is never added to a section, to byId, or to the tick list.
         ServerEntityEvents.ALLOW_LOAD.register((entity, world, spawnReason, loadedFromDisk) -> {
             SanctuaryConfig c = CONFIG;
-            return !(c != null && entity instanceof Monster
+            return !(c != null && entity instanceof Enemy
                     && c.riftDimension.equals(world.dimension().identifier().toString()));
         });
         ServerTickEvents.END_SERVER_TICK.register(com.k33bz.sanctuary.rift.RiftReset::tick);
@@ -225,16 +236,29 @@ public class Sanctuary implements ModInitializer {
                     AfkTracker.forget(handler.player.getUUID());
                     com.k33bz.sanctuary.rift.Rifts.forget(handler.player.getUUID());
                 });
+        // A summon fee can only be refunded to a player who is still here. (LEAVE, not DISCONNECT: it
+        // runs on the server thread, before the player is saved.)
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.LEAVE.register(player ->
+                com.k33bz.sanctuary.grave.Gravekeeper.settleRuns(player.level().getServer(), player.getUUID()));
         SanctuaryCommands.register();
         // Coalesced, off-thread grave-store persistence: mutations only flag the store dirty; this
         // flushes it at most once per interval, off the death hot path (see Graves.flushIfDue).
         ServerTickEvents.END_SERVER_TICK.register(
                 server -> com.k33bz.sanctuary.grave.Graves.flushIfDue(server.overworld().getGameTime()));
+        // Both rewrite their whole, ever-growing file: once a minute, not on every kill or door.
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % 1200 == 0) {
+                com.k33bz.sanctuary.metrics.KillMetrics.flush();
+                com.k33bz.sanctuary.siege.DoorRegistry.flush();
+            }
+        });
         // Final flush/close of the metrics + grave stores on clean shutdown.
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             com.k33bz.sanctuary.DangerClock.save();
+            com.k33bz.sanctuary.grave.Gravekeeper.settleRuns(server, null); // moves graves: before the save
             com.k33bz.sanctuary.grave.Graves.saveNow();
             com.k33bz.sanctuary.metrics.KillMetrics.flush();
+            com.k33bz.sanctuary.siege.DoorRegistry.flush();
             com.k33bz.sanctuary.metrics.KillEventLog.close();
             com.k33bz.sanctuary.metrics.GraveEventLog.close();
         });
@@ -310,7 +334,9 @@ public class Sanctuary implements ModInitializer {
                 boolean owesEgg = state.is(Blocks.BEACON) && broken.ownerId == null;
                 MinecraftServer server = world.getServer();
                 if (server != null) {
+                    broken.seen = true; // it was standing until now
                     com.k33bz.sanctuary.anchor.AnchorUpkeep.dissolve(server, broken);
+                    AnchorInteraction.removeDisplays(server, pos); // a legacy entry records no height
                 }
                 if (owesEgg) {
                     Block.popResource(world, pos, new ItemStack(Items.DRAGON_EGG));
@@ -398,7 +424,7 @@ public class Sanctuary implements ModInitializer {
     /**
      * Native replacement for the xp_bottling Vanilla Tweaks datapack: right-click an enchanting table
      * with a glass bottle in the main hand to convert 12 XP points into a Bottle o' Enchanting
-     * (consumes one glass bottle). Config-gated; a {@code totalExperience >= 12} guard keeps it a
+     * (consumes one glass bottle). Config-gated; the player must really hold 12 points, which keeps it a
      * fair, non-exploitable trade (12 removed vs a thrown bottle's ~3-11). Ports with the mod.
      */
     private void registerXpBottling() {
@@ -414,7 +440,8 @@ public class Sanctuary implements ModInitializer {
                 return net.minecraft.world.InteractionResult.PASS;
             }
             net.minecraft.world.item.ItemStack held = sp.getItemInHand(hand);
-            if (!held.is(net.minecraft.world.item.Items.GLASS_BOTTLE) || sp.totalExperience < 12) {
+            if (!held.is(net.minecraft.world.item.Items.GLASS_BOTTLE)
+                    || SurvivalLogic.heldXpPoints(sp.experienceLevel, sp.experienceProgress) < 12) {
                 return net.minecraft.world.InteractionResult.PASS;
             }
             held.shrink(1);
@@ -446,7 +473,10 @@ public class Sanctuary implements ModInitializer {
                 double escalation = RespawnChoice.onDeath(oldPlayer, cfg);
                 RespawnChoice.recordDeath(oldPlayer, escalation, cfg);
             }
-            if (!cfg.deathKeepEnabled) {
+            // Nothing was lost (vanilla's own test in ServerPlayer.restoreFrom), so there is nothing to
+            // restore: setting the retained fraction here would take levels away.
+            if (!cfg.deathKeepEnabled || oldPlayer.isSpectator()
+                    || newPlayer.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY)) {
                 return;
             }
             int level = oldPlayer.experienceLevel;
@@ -470,6 +500,14 @@ public class Sanctuary implements ModInitializer {
                         RespawnChoice.onRespawn(newPlayer, cfg);
                     }
                 });
+        // Attacking (melee, arrows, TNT) ends the respawn immunity. Not thorns: that is being attacked.
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (source.getEntity() instanceof ServerPlayer attacker && attacker != entity
+                    && !source.is(net.minecraft.world.damagesource.DamageTypes.THORNS)) {
+                RespawnChoice.onDealtDamage(attacker);
+            }
+            return true;
+        });
     }
 
     /** System 7 — buff hostiles by their spawn distance from the nearest anchor. */
@@ -485,11 +523,6 @@ public class Sanctuary implements ModInitializer {
                     && entity instanceof net.minecraft.world.entity.monster.Enemy) {
                 MobDifficulty.onSpawn(mob, cfg);
             } else if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
-                if (animal.isBaby()) {
-                    // Hatched beside a Feral Egg projectile? Stamp the bloodline before the
-                    // (baby-exempt) rabid pass ignores it.
-                    FeralEgg.onBabyLoad(animal, world, cfg);
-                }
                 MobDifficulty.onAnimalLoad(animal, cfg);
             } else if (entity instanceof net.minecraft.world.entity.item.ItemEntity item) {
                 // A fresh egg beside a feral hen becomes a Feral Egg at her tier.
@@ -519,6 +552,7 @@ public class Sanctuary implements ModInitializer {
                     continue;
                 }
                 LevelAttributes.apply(player, cfg);
+                RespawnChoice.tickPlayer(player, cfg);
                 if (cfg.regenEnabled) {
                     tryRegen(player, cfg);
                 }
@@ -535,7 +569,6 @@ public class Sanctuary implements ModInitializer {
             com.k33bz.sanctuary.anchor.BaseRepair.tick(server, cfg); // System 12: rebuild due damage
             com.k33bz.sanctuary.rift.Rifts.tick(server, cfg);
             com.k33bz.sanctuary.grave.Graves.sweep(server, cfg);
-            com.k33bz.sanctuary.metrics.KillMetrics.flush(); // no-op unless new kills landed
             com.k33bz.sanctuary.metrics.KillEventLog.flush();
             com.k33bz.sanctuary.metrics.GraveEventLog.flush();
         });
@@ -550,8 +583,7 @@ public class Sanctuary implements ModInitializer {
         if (health >= max) {
             return;
         }
-        boolean hasXp = player.totalExperience > 0 || player.experienceLevel > 0 || player.experienceProgress > 0;
-        if (!hasXp) {
+        if (SurvivalLogic.heldXpPoints(player.experienceLevel, player.experienceProgress) <= 0) {
             return;
         }
         float heal = Math.min(cfg.regenHealPerInterval, max - health);
@@ -589,7 +621,9 @@ public class Sanctuary implements ModInitializer {
             if (totemWillSave(player, source)) {
                 return true;
             }
-            if (cfg.lethalSaveEnabled) {
+            // Not the void or /kill: the next hit is just as lethal, so a save would only burn every
+            // level (and the share soul retention keeps) before the same death.
+            if (cfg.lethalSaveEnabled && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
                 int needed = SurvivalLogic.lethalSaveLevelCost(amount, cfg.lethalSaveLevelsPerDamage, cfg.lethalSaveMinLevels);
                 if (player.experienceLevel >= needed) {
                     player.giveExperienceLevels(-needed);

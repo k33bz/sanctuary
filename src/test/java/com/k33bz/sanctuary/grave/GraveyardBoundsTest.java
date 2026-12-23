@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -82,6 +83,35 @@ class GraveyardBoundsTest {
                 GraveyardBounds.consecrationAction(true, false, true));
         assertEquals(GraveyardBounds.Consecration.REJECT_OWNER,
                 GraveyardBounds.consecrationAction(true, false, false));
+    }
+
+    // --- flooding the pen from the effigy ---
+
+    /** A fence around a size x size interior whose north-west corner block is (0,0). */
+    private static GraveyardBounds.Fence penOf(int size) {
+        return (x, z) -> x == -1 || z == -1 || x == size || z == size;
+    }
+
+    @Test
+    void aFullSizePenIsAcceptedWhereverTheEffigyStands() {
+        GraveyardBounds.Rect whole = new GraveyardBounds.Rect(0, 80, 0, 80);
+        assertEquals(whole, GraveyardBounds.flood(40, 40, 81, penOf(81)), "effigy in the middle");
+        assertEquals(whole, GraveyardBounds.flood(0, 0, 81, penOf(81)), "effigy in a corner");
+        assertEquals(whole, GraveyardBounds.flood(80, 3, 81, penOf(81)), "effigy against the fence");
+    }
+
+    @Test
+    void aPenOneBlockTooWideIsRefused() {
+        assertNull(GraveyardBounds.flood(40, 40, 81, penOf(82)));
+        // Too long one way only.
+        assertNull(GraveyardBounds.flood(5, 5, 81, (x, z) -> x == -1 || z == -1 || x == 82 || z == 10));
+    }
+
+    @Test
+    void anOpenPenIsRefused() {
+        assertNull(GraveyardBounds.flood(0, 0, 81, (x, z) -> false), "no fence at all");
+        assertNull(GraveyardBounds.flood(5, 5, 81, (x, z) -> penOf(11).at(x, z) && !(x == 11 && z == 5)),
+                "one gap in the fence");
     }
 
     // --- the pen must lie inside the owner's own sanctuary ---

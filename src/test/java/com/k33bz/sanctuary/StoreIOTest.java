@@ -33,4 +33,18 @@ class StoreIOTest {
         assertTrue(back.contains("\"fuel\":42"), back);
         assertTrue(back.contains("aaa?"), back);
     }
+
+    /** A file that cannot be read is kept for the admin, never overwritten by the next save. */
+    @Test
+    void anUnreadableFileIsSetAside() throws Exception {
+        Path f = dir.resolve("store.json");
+        Files.writeString(f, "{broken");
+        Path kept = StoreIO.quarantine(f);
+        assertFalse(Files.exists(f));
+        assertEquals("{broken", Files.readString(kept));
+        Files.writeString(f, "{again");
+        assertFalse(kept.equals(StoreIO.quarantine(f)), "a second one must not replace the first");
+        assertEquals("{broken", Files.readString(kept));
+        assertEquals(null, StoreIO.quarantine(dir.resolve("missing.json")));
+    }
 }

@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Runtime registry of player-placed sanctuary anchors, persisted to a small JSON file so it survives
@@ -64,6 +66,11 @@ public class AnchorState {
         /** Repair fuel spent in 24 h window {@code repairDay} (see {@code baseRepairDailyFuelHours}). */
         public long repairDay;
         public double repairSpentHours;
+        /**
+         * This version has seen the crystal standing. Only then does the anchor's end note leftover fuel:
+         * one that lost its crystal before the update ran dry with no way to feed it.
+         */
+        public boolean seen;
 
         public PlacedAnchor() {
         }
@@ -83,8 +90,13 @@ public class AnchorState {
             return AnchorFuel.isExempt(expiry);
         }
 
+        /** Does this anchor burn fuel? Not when it is exempt, nor while the server has upkeep turned off. */
+        public boolean needsFuel() {
+            return !isExempt() && (Sanctuary.CONFIG == null || Sanctuary.CONFIG.anchorUpkeepEnabled);
+        }
+
         public boolean isActive(long now) {
-            return AnchorFuel.isActive(expiry, now);
+            return !needsFuel() || AnchorFuel.isActive(expiry, now);
         }
 
         /** Hours of fuel remaining ({@code Double.MAX_VALUE} if exempt). */
@@ -98,8 +110,17 @@ public class AnchorState {
 
     public List<PlacedAnchor> anchors = new ArrayList<>();
     public double defaultRadius = 128.0;
+    /**
+     * Fuel ticks (0 = dormant) that each player's removed crystals had left, by owner id, lowest
+     * first. Their next crystals start with it (see {@link AnchorRules#startTicks}).
+     */
+    public Map<String, List<Long>> leftoverFuel = new HashMap<>();
 
     private static AnchorState instance;
+    /** The file could not be read at start, so missing anchors are not proof that they are gone. */
+    static boolean unreadable = false;
+    /** The unreadable file is still in place: saving would overwrite the only copy. */
+    private static boolean saveBlocked = false;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public static AnchorState get() {
@@ -138,10 +159,23 @@ public class AnchorState {
         a.expiry = expiry;
         a.owner = owner;
         a.ownerId = ownerId;
+        a.seen = true;
         anchors.add(a);
+        List<Long> leftovers = leftoverFuel.get(ownerId);
+        if (a.needsFuel() && leftovers != null) {
+            leftovers.removeFirst(); // the one startTicks() answered with
+            if (leftovers.isEmpty()) {
+                leftoverFuel.remove(ownerId);
+            }
+        }
         save();
         Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor formed at {},{} (radius {}, {})",
                 pos.getX(), pos.getZ(), defaultRadius, expiry <= 0 ? "eternal" : "fueled");
+    }
+
+    /** Fuel ticks this player's next crystal starts with; {@link #ensureRegistered} then uses that up. */
+    public long startTicks(String ownerId, double startHours) {
+        return AnchorRules.startTicks(leftoverFuel.get(ownerId), startHours);
     }
 
     /**
@@ -211,8 +245,12 @@ public class AnchorState {
     }
 
     /** Remove this anchor from the registry. World clean-up is {@link AnchorUpkeep#dissolve}'s job. */
-    void unregister(PlacedAnchor anchor) {
+    void unregister(PlacedAnchor anchor, long now) {
         if (anchors.remove(anchor)) {
+            if (anchor.ownerId != null && anchor.seen && anchor.needsFuel()) {
+                AnchorRules.remember(leftoverFuel.computeIfAbsent(anchor.ownerId, k -> new ArrayList<>()),
+                        AnchorRules.leftoverTicks(anchor.expiry, now));
+            }
             save();
             Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor removed at {},{}",
                     (int) Math.floor(anchor.x), (int) Math.floor(anchor.z));
@@ -287,6 +325,10 @@ public class AnchorState {
                     if (s.anchors == null) {
                         s.anchors = new ArrayList<>();
                     }
+                    if (s.leftoverFuel == null) {
+                        s.leftoverFuel = new HashMap<>();
+                    }
+                    s.leftoverFuel.values().removeIf(l -> l == null || l.isEmpty() || l.contains(null));
                     // Backfill anchor ids on legacy entries so every anchor is targetable.
                     boolean dirty = false;
                     for (PlacedAnchor a : s.anchors) {
@@ -300,14 +342,25 @@ public class AnchorState {
                     }
                     return s;
                 }
+                throw new IOException("the file is empty");
             }
         } catch (Exception e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load anchors; starting empty", e);
+            unreadable = true;
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the sanctuary anchors: the server runs WITHOUT them. {}",
+                    kept != null ? "The damaged file was kept as " + kept + ". Stop the server, repair it or take a"
+                            + " backup, and put it back as " + path().getFileName() + "."
+                            : "The damaged file " + path() + " could not be moved aside, so no anchor changes are"
+                            + " saved until it is repaired and the server restarted.", e);
         }
         return new AnchorState();
     }
 
     public void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
             StoreIO.writeAtomic(path(), GSON.toJson(this));
         } catch (IOException e) {

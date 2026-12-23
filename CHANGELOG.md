@@ -43,6 +43,120 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.17.0
+
+**The medium and low findings of the 2026-12-23 audit.** Vanilla clients.
+
+**Before you update:**
+
+- **Bedrock players through Floodgate need a setting.** Names that are not 1-16 letters, digits or `_`
+  are now refused at login. Add your prefix to `config/sanctuary_login_guard.json`, e.g.
+  `"allowedNamePrefixes": ["."]` (read again at the next login).
+- **Ranged mobs hit harder.** Arrows, fireballs, potions, fangs and creeper blasts now carry the same
+  distance bonus as melee, as the docs always said. A skeleton arrow about 1,200 blocks out does about
+  twice what it did. `/sanctuary set mobscaling.indirectDamageFactor 0` restores the old behaviour, `0.5`
+  gives half the bonus.
+
+New settings: `mobScaling.indirectDamageFactor` (1.0), `graveyardOrphanHours` (24),
+`achievementMinPlayMinutes` (30); in the login guard file `rejectUnsafeNames` (true) and
+`allowedNamePrefixes` (empty).
+
+**Death and respawn**
+
+- **Respawn offers are tied to their dimension.** "Return to bed", "Resurrect" and "Wake at" moved the
+  player inside whatever dimension they stood in, so walking into the Nether first made a cheap shortcut.
+  Respawning outside a scaling dimension is now plain vanilla: anchor coordinates mean nothing there.
+- **Respawn immunity ends when you use it.** It lasted about two minutes even with the dialog closed. It
+  now ends on the first attack, or with a 3 s grace on moving more than 5 blocks. (During the respawn
+  event the connection still holds the dead player, so the new body is moved as well; otherwise its
+  distance was measured from the bed and the immunity ended after a second.)
+- **Paid options check the landing first.** They charged and could then drop the player on lava or open
+  water, or in a cave when the chunk was not loaded. No safe footing within 4 blocks means no charge.
+- **The lethal save ignores the void and `/kill`.** It burned every level, and the share soul retention
+  keeps, just before the same death. Retention no longer overwrites levels that vanilla keeps anyway.
+- **The death toll clears when the milestone is reached**, not only if it is still held at the next death.
+- **XP is counted from level and progress.** Vanilla's `totalExperience` does not follow level changes, so
+  players with levels could not bottle or heal, and players with none could do both for free.
+- **Bonus hearts survive a relog.** The modifier is saved with the player; health above 20 was cut before.
+
+**Graves and graveyards**
+
+- **Loot is never deleted to make room.** The 9th unclaimed grave of a player, and the server-wide cap,
+  deleted graves with items in them. The oldest now moves into the nearest Gravekeeper's hold; only looted
+  stones are dropped. Estates of one player in the same hold are joined (up to 200 stacks each), so
+  repeated deaths do not fill the store or the dialog.
+- **A hard kill no longer loses or duplicates an inventory.** The grave file was written within a second,
+  the player file every few minutes. Death, claim and rob now write both, the receiving side first.
+- **Items the server cannot read stay in the grave** instead of vanishing on claim. Curse of Vanishing
+  destroys its item again. Grave ids are random, so two deaths in one tick no longer share one.
+- **Wild graves are the owner's until they are public.** They could be dug up from 24 h although 48 h were
+  promised. A looted wild grave no longer locks its blocks for two weeks.
+- **Graveyard plots go only on free ground.** They were laid over chests and even the crystal.
+- **A graveyard ends 24 real hours after its sanctuary** (`graveyardOrphanHours`, 0 = never); one crystal
+  could leave any number of locked, mob-free yards behind. Loot goes to the nearest other keeper, and a
+  new anchor of the same owner that covers the pen takes the yard over. Only yards raised by ritual from
+  this version on are ever given up; admin yards and existing ones stay.
+- **Nothing can be poured or placed on a grave.** Buckets bypassed the yard protection, and a block put
+  where a grave's flower had stood became unbreakable.
+- **Summoning a grave works at a distance.** The keeper took the fee and delivered nothing when the
+  grave's chunk was not loaded. It is loaded for the flight now, and any failure, restart or logout during
+  a flight delivers the grave or gives the fee back.
+- **The Gravekeeper stays put.** Boats, minecarts and portals could carry him off, and another unkillable
+  one was raised. Off-hand clicks from modified clients no longer reach his trades.
+- **Search is private.** `/sanctuarygrave search` showed every grave's position and contents to anyone. It
+  now does so only for your own and for public graves, 20 lines at most.
+- Pens up to 81x81 inside the fence are accepted with the effigy anywhere in them, enlarging a yard takes
+  its new floor height, moved graves restore the ground they leave, and upgrading the default keeper's
+  yard grants "Hallowed Ground". Graves saved under an old gathering-world id are moved to the new one.
+- A headstone far from where its grave now lies (left behind by a move) can no longer be used to claim it.
+
+**Anchors and base repair**
+
+- **Re-placing a crystal does not refuel it.** Every break and place gave a fresh 24 h and revived a
+  dormant sanctuary without an egg. The fuel left is noted for the owner's next crystal
+  (`leftoverFuel`). An anchor that lost its crystal before this update leaves no note.
+- **The record follows the crystal's height.** Up to 0.8.15 a column was one anchor, so a crystal moved
+  up or down (creative, WorldEdit) kept its old recorded height; 0.8.16.0 would have ended it. The label
+  and shell are only cleared once the chunk's entities are loaded, so none stays behind.
+- **Villager harvests are not mob damage**, so farms inside a sanctuary give crops again. Doors broken by
+  zombies are rebuilt without also dropping an item.
+- **Blocks that hang on others wait for them.** A torch or the upper half of a door was dropped from the
+  journal when its base had not been visited for a week; time nobody tried no longer counts.
+- Queued repairs follow the repair speed chosen now, and at most 256 of them are checked per second.
+- Crystal recipes count slots, not stack sizes. A Raw Wild Membrane can no longer be placed (it lost its
+  fire resistance and burned). Fuel put into the menu of a broken anchor is refused, not lost. With
+  `anchorUpkeepEnabled=false` existing anchors really are eternal. Spinning shells no longer stack up.
+
+**Gathering world**
+
+- **Rifts can be removed:** `/sanctuaryrift remove` (op) closes the nearest rift within 8 blocks and its
+  far end for good. None opens in someone else's Flan claim or dormant sanctuary any more.
+- **Resets finish and are safe to be caught in.** Ender pearls kept the world loaded, so the reset evicted
+  everyone again and again. The way out stays open during the warning, evacuated players land beside the
+  rift, a partly completed reset counts as one, and a first login is not mistaken for a missed reset.
+- Withers cannot be started there (the skulls were used up for nothing), and slimes, ghasts, phantoms and
+  shulkers are refused like every other hostile.
+
+**Mobs and events**
+
+- **Rabies is rolled once per animal**, not on every chunk load, which turned whole herds in the end.
+- Scaled mobs keep their XP across a restart, titles no longer stack ("Nightmare Nightmare Slime"), and
+  names given by players are left alone. Only chicks hatched from a Feral Egg get its bloodline, and brown
+  and blue eggs count. Hunt zombies stop breaking doors after their night. The Hunt no longer searches the
+  whole world for mobs, and the Meteor Shower no longer promises loot it does not have.
+
+**Files and settings**
+
+- **A typo no longer wipes a file.** An unreadable `sanctuary.json` was replaced with defaults, and
+  `reload` reported success. `reload` now says what is wrong and changes nothing; at boot the file is kept
+  as `.corrupt-<time>`. The data files are handled the same way (exceptions in `docs/SERVER-GUIDE.md`),
+  and all of them are written atomically.
+- **Names like `@a` are refused** on offline-mode servers: night-event commands then hit everyone.
+- **Achievement parcels wait for 30 minutes of play**, or throwaway names could farm them.
+- The kill ledger and the door registry are written at most once a minute instead of on every change.
+- A `v*` tag now reaches Modrinth: GitHub starts no workflow for a release made with the built-in token,
+  so `release.yml` starts `publish.yml` itself.
+
 ## 0.8.16.0
 
 **Exploit and crash fixes from the 2026-12-23 audit (critical and high).** Vanilla clients, no config

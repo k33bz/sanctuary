@@ -10,6 +10,10 @@ to vanilla. The world ships with one at spawn; every other one is player-made.
 2. Place it. That's the anchor — a spinning crystal head protecting r128.
 3. Breaking it drops the crystal back and ends the sanctuary. So does anything else that knocks the
    crystal loose (water, a piston, a blast): the sanctuary ends within a few seconds.
+   A graveyard inside waits 24 hours for a new crystal; see
+   [DEATH-AND-GRAVES.md](DEATH-AND-GRAVES.md).
+4. Placed again, a crystal carries on with the fuel your removed one had left (24 h at most). If that
+   sanctuary was dormant, the new one starts dormant and needs a dragon egg.
 
 ## Crafting a sanctuary
 
@@ -22,10 +26,11 @@ kills: a **Warden always yields one** (`wardenEssenceChance` = 1.0); the top sca
 **Nightmare** (tier 4) drops it at `nightmareEssenceChance` = 3%; nothing below Nightmare drops it.
 It is a reagent only — placing it does nothing.
 
-**The chain:**
+**The chain** (one item per slot; bigger stacks in the slots are fine):
 
 1. **Craft Raw Wild Membrane** — shapeless: **1 Wild Essence + 2 Phantom Membrane + 2 Sponge**
    (dry or wet), nothing else → **Wild Membrane (Raw)**. It is fire-resistant so it survives lava.
+   It can't be placed as a block, because it would lose that.
 2. **Temper it** — drop the Raw Wild Membrane into a **cauldron of lava** (strictly lava). After a
    few seconds of bubbling the raw item is consumed, the **lava cauldron empties to a plain
    cauldron**, and a finished **Wild Membrane** pops out.
@@ -47,6 +52,7 @@ bless more). A Warden kill also **guarantees** rare drops where lesser mobs only
 | Fuel | Time |
 |---|---|
 | Fresh crystal | 24 h |
+| Crystal placed again after its sanctuary ended | what it had left, at most 24 h |
 | Emerald | +2.5 h |
 | Emerald block | +24 h (the efficient rate) |
 | Dragon egg | +7 days, and the only way to rekindle a **dormant** anchor |
@@ -75,11 +81,17 @@ An active sanctuary rebuilds damage you didn't cause: creeper and TNT blasts, wi
 and siege mobs breaking blocks, zombies breaking doors, trampled farmland, fire. The broken blocks
 **drop nothing** (so nobody can farm your walls) and come back on their own, cheapest first: dirt
 and stone in minutes, iron and diamond blocks in hours. Every rebuilt block costs a sliver of
-fuel.
+fuel. Villagers farm as usual: their harvest drops and is not "repaired".
+
+**Quarrying with TNT:** a blast counts as yours only if you lit the TNT by hand or with your own
+burning arrow. TNT set off by redstone or a dispenser has no owner the server could check, so it is
+treated as an attack: no drops, and the hole is refilled on your fuel. Setting repairs to *Off* stops
+the refilling but does not bring the drops back.
 
 The **owner** picks the speed: **Off, Slow, Normal, Fast, Turbo**. Use the *Repair speed* button in
 the dialog menu, click the clock in the furnace menu, or run `/sanctuaryrepair <speed>` next to the
-crystal. Faster burns more fuel per block. Repairs never spend the last hour of fuel, and a dormant
+crystal. Faster burns more fuel per block, and the choice also counts for damage that is already
+waiting. Repairs never spend the last hour of fuel, and a dormant
 sanctuary repairs nothing.
 
 Not repaired: chests and other blocks that hold things (they break normally, contents and all),

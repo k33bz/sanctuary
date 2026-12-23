@@ -83,6 +83,7 @@ public final class SanctuaryCommands {
         num("mobscaling.healthMax", () -> cfg().mobScaling.healthMaxMultiplier, v -> cfg().mobScaling.healthMaxMultiplier = v, 1, 200);
         num("mobscaling.damageMax", () -> cfg().mobScaling.damageMaxMultiplier, v -> cfg().mobScaling.damageMaxMultiplier = v, 1, 500);
         num("mobscaling.speedMax", () -> cfg().mobScaling.speedMaxMultiplier, v -> cfg().mobScaling.speedMaxMultiplier = v, 1, 10);
+        num("mobscaling.indirectDamageFactor", () -> cfg().mobScaling.indirectDamageFactor, v -> cfg().mobScaling.indirectDamageFactor = v, 0, 10);
         num("mobscaling.xpPerBlock", () -> cfg().mobScaling.xpPerBlock, v -> cfg().mobScaling.xpPerBlock = v, 0, 1);
         num("mobscaling.xpMax", () -> cfg().mobScaling.xpMaxMultiplier, v -> cfg().mobScaling.xpMaxMultiplier = v, 1, 200);
         num("essence.wardenChance", () -> cfg().wardenEssenceChance, v -> cfg().wardenEssenceChance = v, 0, 1);
@@ -128,6 +129,7 @@ public final class SanctuaryCommands {
         num("respawn.backCost", () -> cfg().respawnBackCostFraction, v -> cfg().respawnBackCostFraction = v, 0, 1);
         num("respawn.minCostLevels", () -> cfg().respawnMinCostLevels, v -> cfg().respawnMinCostLevels = (int) Math.round(v), 0, 1000);
         num("respawn.escalationPerDeath", () -> cfg().respawnEscalationPerDeath, v -> cfg().respawnEscalationPerDeath = v, 0, 10);
+        num("achievements.minPlayMinutes", () -> cfg().achievementMinPlayMinutes, v -> cfg().achievementMinPlayMinutes = v, 0, 100000);
         num("afk.minutes", () -> cfg().afkMinutes, v -> cfg().afkMinutes = v, 1, 120);
         num("restless.minInsomniaDays", () -> cfg().restlessMinInsomniaDays, v -> cfg().restlessMinInsomniaDays = (int) Math.round(v), 1, 30);
         num("restless.maxCount", () -> cfg().restlessMaxCount, v -> cfg().restlessMaxCount = (int) Math.round(v), 1, 10);
@@ -147,6 +149,7 @@ public final class SanctuaryCommands {
         num("grave.robCurseSeconds", () -> (double) cfg().graveRobCurseSeconds, v -> cfg().graveRobCurseSeconds = (int) v, 0, 100000);
         bool("grave.robMailOwner", () -> cfg().graveRobMailOwner, b -> cfg().graveRobMailOwner = b);
         bool("graveyard.smite", () -> cfg().graveyardSmiteEnabled, b -> cfg().graveyardSmiteEnabled = b);
+        num("graveyard.orphanHours", () -> cfg().graveyardOrphanHours, v -> cfg().graveyardOrphanHours = v, 0, 100000);
         num("graveyard.smiteMargin", () -> (double) cfg().graveyardSmiteMargin,
                 v -> cfg().graveyardSmiteMargin = (int) Math.round(v), 0, 128);
         num("graveyard.smiteInterval", () -> (double) cfg().graveyardSmiteIntervalTicks,
@@ -285,7 +288,8 @@ public final class SanctuaryCommands {
                                             ctx.getSource().getPlayerOrException(),
                                             StringArgumentType.getString(ctx, "id"))))))
                     // UI-facing grave search backing the Gravekeeper "Search" button (and manual
-                    // use): bare = list every grave + position; greedy arg = filter by owner name.
+                    // use): bare = list every grave; greedy arg = filter by owner name. Who sees a
+                    // position is GraveSearch.showsPlace's call.
                     // Returns TEXT RESULTS (never "unrecognized command"). Permission 0 so the
                     // dialog button — which runs as the clicking player — can invoke it.
                     .then(Commands.literal("search")
@@ -388,7 +392,8 @@ public final class SanctuaryCommands {
                                     .then(Commands.argument("owner", StringArgumentType.word())
                                             .executes(safe(ctx -> graveyardConsecrate(ctx,
                                                     StringArgumentType.getString(ctx, "owner"))))))));
-            // Ops: manage the resource_world weekly reset (status / manual trigger / cancel / dry-run).
+            // Ops: manage the resource_world weekly reset (status / manual trigger / cancel / dry-run)
+            // and close a rift that opened where it should not have.
             dispatcher.register(Commands.literal("sanctuaryrift")
                     .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
                     .then(Commands.literal("status").executes(safe(ctx -> {
@@ -396,6 +401,7 @@ public final class SanctuaryCommands {
                         ctx.getSource().sendSuccess(() -> Component.literal("Rift reset: " + s), false);
                         return 1;
                     })))
+                    .then(Commands.literal("remove").executes(safe(SanctuaryCommands::riftRemove)))
                     .then(Commands.literal("reset")
                             .executes(safe(ctx -> {
                                 boolean ok = com.k33bz.sanctuary.rift.RiftReset.requestManual(false);
@@ -503,9 +509,7 @@ public final class SanctuaryCommands {
         var store = com.k33bz.sanctuary.grave.Graves.store();
         String fAnchor = anchorId;
         store.yards.stream().filter(y -> y.anchorId.equals(fAnchor)).findFirst().ifPresent(old ->
-                com.k33bz.sanctuary.grave.Graves.run(level, "kill @e[type=minecraft:villager,tag="
-                        + com.k33bz.sanctuary.grave.Gravekeeper.KEEPER_TAG
-                        + ",x=" + old.x + ",y=" + old.y + ",z=" + old.z + ",distance=..6]"));
+                com.k33bz.sanctuary.grave.Gravekeeper.retireKeeper(level.getServer(), old));
         store.yards.removeIf(y -> y.anchorId.equals(fAnchor));
         var yard = new com.k33bz.sanctuary.grave.Graves.Yard();
         yard.anchorId = anchorId;
@@ -602,7 +606,7 @@ public final class SanctuaryCommands {
             // Claiming by id must honour the SAME gates as the headstone right-click and the bare
             // branch below: keeper-held graves have no in-world headstone and carry a separate
             // fee/gate, and a grave is only reachable in its own dimension within 6 blocks. Without
-            // this an id (leaked by /sanctuarygrave search at permission 0) reclaims keeper-held loot
+            // this an id (/sanctuarygrave search shows those of public graves) reclaims keeper-held loot
             // fee-free and robs remote public graves without ever walking to them.
             if (grave.heldByKeeper) {
                 ctx.getSource().sendFailure(Component.literal(
@@ -646,7 +650,9 @@ public final class SanctuaryCommands {
         CommandSourceStack src = ctx.getSource();
         // Strip the dialog-template sentinel (see Gravekeeper search input).
         String query = rawQuery != null && rawQuery.startsWith("*") ? rawQuery.substring(1) : rawQuery;
-        List<String> results = com.k33bz.sanctuary.grave.Graves.searchGraves(query);
+        List<String> results = com.k33bz.sanctuary.grave.Graves.searchGraves(query,
+                src.getPlayer() == null ? null : src.getPlayer().getUUID().toString(),
+                Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS).test(src));
         boolean filtering = query != null && !query.isBlank();
         if (results.isEmpty()) {
             src.sendSuccess(() -> Component.literal(filtering
@@ -657,10 +663,33 @@ public final class SanctuaryCommands {
                 ? "Graves matching \"" + query.trim() + "\" (" + results.size() + "):"
                 : "All graves (" + results.size() + "):";
         src.sendSuccess(() -> Component.literal(header), false);
-        for (String line : results) {
+        int shown = Math.min(results.size(), com.k33bz.sanctuary.grave.GraveSearch.MAX_LINES);
+        for (String line : results.subList(0, shown)) {
             src.sendSuccess(() -> Component.literal("  " + line), false);
         }
+        if (results.size() > shown) {
+            src.sendSuccess(() -> Component.literal("  " + (results.size() - shown)
+                    + " more. Search for an owner's name to narrow it down."), false);
+        }
         return 1;
+    }
+
+    /** Op: close the rift nearest to the command's position, both ends, for good. */
+    private static int riftRemove(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        var gone = com.k33bz.sanctuary.rift.RiftPortals.removeNearest(src.getLevel(), src.getPosition());
+        if (gone.isEmpty()) {
+            src.sendFailure(Component.literal("No rift within "
+                    + (int) com.k33bz.sanctuary.rift.RiftPortals.REMOVE_RANGE + " blocks."));
+            return 0;
+        }
+        for (var r : gone) {
+            src.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
+                    "Removed the rift at %d, %d, %d in %s (opened by %s).", r.x, r.y, r.z, r.dim, r.owner)), true);
+        }
+        src.sendSuccess(() -> Component.literal("Its blocks still stand, but no rift will open there again."
+                + " Anyone who used it to get in needs another rift to get out."), false);
+        return gone.size();
     }
 
     /** Admin force-clear: move loot-bearing graves to the nearest keeper hold; delete empties. */
@@ -1322,7 +1351,15 @@ public final class SanctuaryCommands {
     }
 
     private static int reload(CommandContext<CommandSourceStack> ctx) {
-        Sanctuary.CONFIG = SanctuaryConfig.load();
+        try {
+            Sanctuary.CONFIG = SanctuaryConfig.read(SanctuaryConfig.path());
+        } catch (java.io.IOException | RuntimeException e) {
+            Sanctuary.LOGGER.error("[sanctuary] Reload failed; the running config stays active", e);
+            String why = String.valueOf(e.getMessage()).lines().findFirst().orElse("");
+            ctx.getSource().sendFailure(Component.literal("Reload FAILED, the running config stays active. "
+                    + SanctuaryConfig.path() + " was not changed; fix it and reload again: " + why));
+            return 0;
+        }
         ctx.getSource().sendSuccess(() -> Component.literal("Reloaded config from disk."), true);
         return 1;
     }

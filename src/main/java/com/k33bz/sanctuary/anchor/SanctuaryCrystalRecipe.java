@@ -44,24 +44,25 @@ public final class SanctuaryCrystalRecipe extends CustomRecipe {
         int ominous = 0;
         int rabbitFoot = 0;
         int poisonPotato = 0;
+        // Slots, not stack sizes: a craft takes one item from each slot, however full it is.
         for (ItemStack stack : input.items()) {
             if (stack.isEmpty()) {
                 continue;
             }
             if (WildMembrane.isCooked(stack)) {
-                membrane += stack.getCount();
+                membrane++;
             } else if (stack.is(Items.CONDUIT)) {
-                conduit += stack.getCount();
+                conduit++;
             } else if (stack.is(Items.DRAGON_EGG)) {
-                egg += stack.getCount();
+                egg++;
             } else if (stack.is(Items.EXPERIENCE_BOTTLE)) {
-                xpBottles += stack.getCount();
+                xpBottles++;
             } else if (stack.is(Items.OMINOUS_BOTTLE)) {
-                ominous += stack.getCount(); // any bad-omen amplifier level accepted
+                ominous++; // any bad-omen amplifier level accepted
             } else if (stack.is(Items.RABBIT_FOOT)) {
-                rabbitFoot += stack.getCount();
+                rabbitFoot++;
             } else if (stack.is(Items.POISONOUS_POTATO)) {
-                poisonPotato += stack.getCount();
+                poisonPotato++;
             } else {
                 return false; // any foreign item (incl. a raw membrane or a plain head) disqualifies
             }

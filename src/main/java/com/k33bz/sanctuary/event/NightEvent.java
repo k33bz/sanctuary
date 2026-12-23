@@ -17,7 +17,7 @@ public enum NightEvent {
     BLOOD_MOON("Blood Moon", ChatFormatting.DARK_RED, "#c0392b"),
     /** Wild hostiles actively seek players and break player-placed doors. */
     THE_HUNT("The Hunt", ChatFormatting.GOLD, "#d35400"),
-    /** Dodgeable falling hazards + distance-tiered drops out in the wild. */
+    /** Dodgeable falling hazards out in the wild. */
     METEOR_SHOWER("Meteor Shower", ChatFormatting.DARK_PURPLE, "#8e44ad"),
     /** A calm night — fewer spawns and a small boon. */
     STILL_NIGHT("Still Night", ChatFormatting.BLUE, "#2980b9"),

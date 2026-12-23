@@ -140,4 +140,12 @@ class AchievementLogicTest {
             return in == null ? null : gson.fromJson(new String(in.readAllBytes(), StandardCharsets.UTF_8), JsonObject.class);
         }
     }
+
+    @Test
+    void rewardsWaitForTheMinimumPlaytime() {
+        assertFalse(AchievementLogic.playedEnough(0, 30));
+        assertFalse(AchievementLogic.playedEnough(30 * 60 * 20 - 1, 30));
+        assertTrue(AchievementLogic.playedEnough(30 * 60 * 20, 30));
+        assertTrue(AchievementLogic.playedEnough(0, 0)); // 0 = off
+    }
 }

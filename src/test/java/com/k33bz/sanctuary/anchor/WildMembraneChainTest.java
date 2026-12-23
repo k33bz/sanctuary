@@ -62,8 +62,8 @@ class WildMembraneChainTest {
     void rawRecipeMatchesExactInputs() {
         CraftingInput in = grid(List.of(
                 WildEssence.create(),
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
-                new ItemStack(Items.SPONGE, 2)));
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE)));
         assertTrue(RawWildMembraneRecipe.matches(in), "1 essence + 2 membrane + 2 sponge must match");
     }
 
@@ -71,7 +71,7 @@ class WildMembraneChainTest {
     void rawRecipeAcceptsWetSpongeToo() {
         CraftingInput in = grid(List.of(
                 WildEssence.create(),
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
                 new ItemStack(Items.SPONGE),
                 new ItemStack(Items.WET_SPONGE)));
         assertTrue(RawWildMembraneRecipe.matches(in), "dry+wet sponge should still count as 2 sponges");
@@ -82,8 +82,8 @@ class WildMembraneChainTest {
         // Red-prove: a PLAIN player head must NOT satisfy the recipe (component matching, not id).
         CraftingInput in = grid(List.of(
                 plainHead(),
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
-                new ItemStack(Items.SPONGE, 2)));
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE)));
         assertFalse(RawWildMembraneRecipe.matches(in), "a plain player head must be rejected");
     }
 
@@ -92,24 +92,24 @@ class WildMembraneChainTest {
         assertFalse(RawWildMembraneRecipe.matches(grid(List.of(
                 WildEssence.create(),
                 new ItemStack(Items.PHANTOM_MEMBRANE), // only 1 membrane
-                new ItemStack(Items.SPONGE, 2)))), "wrong membrane count rejected");
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE)))), "wrong membrane count rejected");
         assertFalse(RawWildMembraneRecipe.matches(grid(List.of(
                 WildEssence.create(),
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
-                new ItemStack(Items.SPONGE, 2),
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE),
                 new ItemStack(Items.DIRT)))), "a foreign item rejected");
         assertFalse(RawWildMembraneRecipe.matches(grid(List.of(
                 WildEssence.create(), WildEssence.create(), // 2 essence
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
-                new ItemStack(Items.SPONGE, 2)))), "too much essence rejected");
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE)))), "too much essence rejected");
     }
 
     @Test
     void rawRecipeAssemblesRawMembrane() {
         ItemStack out = new RawWildMembraneRecipe().assemble(grid(List.of(
                 WildEssence.create(),
-                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
-                new ItemStack(Items.SPONGE, 2))));
+                new ItemStack(Items.PHANTOM_MEMBRANE), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE), new ItemStack(Items.SPONGE))));
         assertTrue(WildMembrane.isRaw(out), "assemble() yields a Raw Wild Membrane");
         assertFalse(WildMembrane.isCooked(out), "raw output is not the cooked membrane");
     }
@@ -121,10 +121,12 @@ class WildMembraneChainTest {
                 WildMembrane.create(),               // cooked membrane
                 new ItemStack(Items.CONDUIT),
                 new ItemStack(Items.DRAGON_EGG),
-                new ItemStack(Items.EXPERIENCE_BOTTLE, 3),
+                new ItemStack(Items.EXPERIENCE_BOTTLE),
                 new ItemStack(Items.OMINOUS_BOTTLE),
                 new ItemStack(Items.RABBIT_FOOT),
-                new ItemStack(Items.POISONOUS_POTATO)));
+                new ItemStack(Items.POISONOUS_POTATO),
+                new ItemStack(Items.EXPERIENCE_BOTTLE),
+                new ItemStack(Items.EXPERIENCE_BOTTLE)));
     }
 
     @Test
@@ -150,7 +152,7 @@ class WildMembraneChainTest {
     @Test
     void crystalRecipeRejectsWrongBottleCountsAndMissingReagents() {
         List<ItemStack> two = crystalInputs();
-        two.set(3, new ItemStack(Items.EXPERIENCE_BOTTLE, 2)); // 2 bottles, not 3
+        two.removeLast(); // 2 bottles, not 3
         assertFalse(SanctuaryCrystalRecipe.matches(grid(two)), "wrong XP-bottle count rejected");
 
         List<ItemStack> noOminous = crystalInputs();
@@ -164,6 +166,26 @@ class WildMembraneChainTest {
         List<ItemStack> noPotato = crystalInputs();
         noPotato.remove(6); // drop the poisonous potato
         assertFalse(SanctuaryCrystalRecipe.matches(grid(noPotato)), "missing poisonous potato rejected");
+    }
+
+    /** A craft takes one item per slot, so a stack must neither stand in for several nor get in the way. */
+    @Test
+    void recipesCountSlotsNotStackSizes() {
+        assertFalse(RawWildMembraneRecipe.matches(grid(List.of(
+                WildEssence.create(),
+                new ItemStack(Items.PHANTOM_MEMBRANE, 2),
+                new ItemStack(Items.SPONGE, 2)))), "2 in one slot would cost only 1");
+        assertTrue(RawWildMembraneRecipe.matches(grid(List.of(
+                WildEssence.create(),
+                new ItemStack(Items.PHANTOM_MEMBRANE, 64), new ItemStack(Items.PHANTOM_MEMBRANE),
+                new ItemStack(Items.SPONGE, 5), new ItemStack(Items.WET_SPONGE)))), "full stacks still craft");
+
+        List<ItemStack> stacked = crystalInputs();
+        stacked.removeLast();
+        stacked.set(3, new ItemStack(Items.EXPERIENCE_BOTTLE, 2));
+        assertFalse(SanctuaryCrystalRecipe.matches(grid(stacked)), "3 bottles in 2 slots would cost only 2");
+        stacked.add(new ItemStack(Items.EXPERIENCE_BOTTLE, 64));
+        assertTrue(SanctuaryCrystalRecipe.matches(grid(stacked)));
     }
 
     @Test

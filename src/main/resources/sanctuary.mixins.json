@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "BlockItemPlaceMixin",
+    "BucketEmptyMixin",
     "NaturalSpawnerMixin",
     "LivingEntityDamageMixin",
     "MobFinalizeSpawnMixin",
@@ -14,6 +15,7 @@
     "LoginGuardMixin",
     "PortalIgnitionMixin",
     "StructureSetSuppressMixin",
+    "WitherSkullMixin",
     "StructureSuppressMixin",
     "FeatureSuppressMixin",
     "ExplosionRepairMixin",
@@ -21,7 +23,8 @@
     "BreakDoorGoalMixin",
     "DoorInteractGoalAccessor",
     "FarmlandTrampleMixin",
-    "FireBurnMixin"
+    "FireBurnMixin",
+    "ThrownEggHatchMixin"
   ],
   "injectors": {
     "defaultRequire": 1

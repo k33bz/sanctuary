@@ -116,7 +116,7 @@ public final class LavaCauldronCook {
         finish(level, pos);
 
         ItemEntity result = new ItemEntity(level,
-                pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5, WildMembrane.create());
+                pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5, finished(cfg));
         result.setDeltaMovement(0.0, 0.2, 0.0);
         level.addFreshEntity(result);
         Sanctuary.LOGGER.info("[sanctuary] A Raw Wild Membrane was tempered in lava at {}", pos);
@@ -150,11 +150,20 @@ public final class LavaCauldronCook {
         }
         finish(level, pos);
         ItemEntity result = new ItemEntity(level,
-                pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5, WildMembrane.create());
+                pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5, finished(cfg));
         result.setDeltaMovement(0.0, 0.2, 0.0);
         level.addFreshEntity(result);
         Sanctuary.LOGGER.info("[sanctuary] Forced temper of a Raw Wild Membrane at {}", pos);
         return true;
+    }
+
+    /** The result. When the lava stays in the cauldron it falls straight back in, so it must not burn. */
+    private static ItemStack finished(SanctuaryConfig cfg) {
+        ItemStack membrane = WildMembrane.create();
+        if (!cfg.beaconLavaConsumed) {
+            WildMembrane.fireproof(membrane);
+        }
+        return membrane;
     }
 
     private static void bubble(ServerLevel level, BlockPos pos) {
@@ -181,6 +190,6 @@ public final class LavaCauldronCook {
 
     private static void run(ServerLevel level, String command) {
         level.getServer().getCommands().performPrefixedCommand(
-                level.getServer().createCommandSourceStack().withSuppressedOutput(), command);
+                level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 }

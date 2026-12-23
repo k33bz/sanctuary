@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,6 +30,8 @@ public final class NightEventStore {
     public long lastExportGameTime = 0;
 
     private static NightEventStore instance;
+    /** The file could not be read and could not be set aside either: do not write over it. */
+    private static boolean saveBlocked = false;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public static NightEventStore get() {
@@ -61,14 +64,20 @@ public final class NightEventStore {
                 }
             }
         } catch (Exception e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load night-events state; starting fresh", e);
+            Path kept = StoreIO.quarantine(p);
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the night-events state; starting empty. The old file: {}",
+                    kept == null ? p + " (left in place, nothing will be saved)" : kept, e);
         }
         return new NightEventStore();
     }
 
     public void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(this));
+            StoreIO.writeAtomic(path(), GSON.toJson(this));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save night-events state", e);
         }

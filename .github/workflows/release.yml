@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # to start publish.yml
 
 jobs:
   release:
@@ -28,3 +29,9 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" "$jar" \
             --title "Sanctuary ${GITHUB_REF_NAME#v}" \
             --generate-notes
+      # GitHub starts no workflow for a release made with the built-in token, so publish.yml is
+      # dispatched here. --ref: run the publish.yml of the tagged commit, not the default branch's.
+      - name: Publish to Modrinth
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --ref "${GITHUB_REF_NAME}" -f tag="${GITHUB_REF_NAME}"

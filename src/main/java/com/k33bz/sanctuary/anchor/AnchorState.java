@@ -4,13 +4,17 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 import com.k33bz.sanctuary.Sanctuary;
+import com.k33bz.sanctuary.StoreIO;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Runtime registry of player-placed sanctuary anchors, persisted to a small JSON file so it survives
@@ -59,6 +63,14 @@ public class AnchorState {
          * Null on legacy entries (removal then falls back to an exact-footprint match).
          */
         public String flanClaimId;
+        /** Repair fuel spent in 24 h window {@code repairDay} (see {@code baseRepairDailyFuelHours}). */
+        public long repairDay;
+        public double repairSpentHours;
+        /**
+         * This version has seen the crystal standing. Only then does the anchor's end note leftover fuel:
+         * one that lost its crystal before the update ran dry with no way to feed it.
+         */
+        public boolean seen;
 
         public PlacedAnchor() {
         }
@@ -69,12 +81,22 @@ public class AnchorState {
             this.radius = radius;
         }
 
+        /** Written before anchors recorded a height and an owner. */
+        public boolean isLegacy() {
+            return AnchorRules.isLegacy(y, ownerId);
+        }
+
         public boolean isExempt() {
             return AnchorFuel.isExempt(expiry);
         }
 
+        /** Does this anchor burn fuel? Not when it is exempt, nor while the server has upkeep turned off. */
+        public boolean needsFuel() {
+            return !isExempt() && (Sanctuary.CONFIG == null || Sanctuary.CONFIG.anchorUpkeepEnabled);
+        }
+
         public boolean isActive(long now) {
-            return AnchorFuel.isActive(expiry, now);
+            return !needsFuel() || AnchorFuel.isActive(expiry, now);
         }
 
         /** Hours of fuel remaining ({@code Double.MAX_VALUE} if exempt). */
@@ -88,8 +110,17 @@ public class AnchorState {
 
     public List<PlacedAnchor> anchors = new ArrayList<>();
     public double defaultRadius = 128.0;
+    /**
+     * Fuel ticks (0 = dormant) that each player's removed crystals had left, by owner id, lowest
+     * first. Their next crystals start with it (see {@link AnchorRules#startTicks}).
+     */
+    public Map<String, List<Long>> leftoverFuel = new HashMap<>();
 
     private static AnchorState instance;
+    /** The file could not be read at start, so missing anchors are not proof that they are gone. */
+    static boolean unreadable = false;
+    /** The unreadable file is still in place: saving would overwrite the only copy. */
+    private static boolean saveBlocked = false;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public static AnchorState get() {
@@ -128,10 +159,23 @@ public class AnchorState {
         a.expiry = expiry;
         a.owner = owner;
         a.ownerId = ownerId;
+        a.seen = true;
         anchors.add(a);
+        List<Long> leftovers = leftoverFuel.get(ownerId);
+        if (a.needsFuel() && leftovers != null) {
+            leftovers.removeFirst(); // the one startTicks() answered with
+            if (leftovers.isEmpty()) {
+                leftoverFuel.remove(ownerId);
+            }
+        }
         save();
         Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor formed at {},{} (radius {}, {})",
                 pos.getX(), pos.getZ(), defaultRadius, expiry <= 0 ? "eternal" : "fueled");
+    }
+
+    /** Fuel ticks this player's next crystal starts with; {@link #ensureRegistered} then uses that up. */
+    public long startTicks(String ownerId, double startHours) {
+        return AnchorRules.startTicks(leftoverFuel.get(ownerId), startHours);
     }
 
     /**
@@ -179,39 +223,41 @@ public class AnchorState {
         return best;
     }
 
-    /** The placed anchor at this block position, or {@code null}. */
-    public PlacedAnchor anchorAt(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
+    /**
+     * The placed anchor whose own block is {@code pos} in {@code level}, or {@code null}. Anchors
+     * only exist in the scaling dimension(s), and the height must match: a block that merely shares
+     * the X/Z (another dimension, another Y) is not the anchor. See {@link AnchorRules#isAnchorBlock}.
+     */
+    public PlacedAnchor anchorAt(Level level, BlockPos pos) {
+        if (Sanctuary.CONFIG == null || !Sanctuary.CONFIG.isScalingDimension(level)) {
+            return null;
+        }
         for (PlacedAnchor a : anchors) {
-            if (near(a, px, pz)) {
+            if (AnchorRules.isAnchorBlock(a.x, a.y, a.z, a.isLegacy(), pos.getX(), pos.getY(), pos.getZ())) {
                 return a;
             }
         }
         return null;
     }
 
-    /** Remove any anchor at this position (idempotent). */
-    public void ensureUnregistered(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
-        if (anchors.removeIf(a -> near(a, px, pz))) {
-            save();
-            Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor removed at {},{}", pos.getX(), pos.getZ());
-        }
+    public boolean isAnchor(Level level, BlockPos pos) {
+        return anchorAt(level, pos) != null;
     }
 
-    public boolean isAnchor(BlockPos pos) {
-        double px = pos.getX() + 0.5;
-        double pz = pos.getZ() + 0.5;
-        for (PlacedAnchor a : anchors) {
-            if (near(a, px, pz)) {
-                return true;
+    /** Remove this anchor from the registry. World clean-up is {@link AnchorUpkeep#dissolve}'s job. */
+    void unregister(PlacedAnchor anchor, long now) {
+        if (anchors.remove(anchor)) {
+            if (anchor.ownerId != null && anchor.seen && anchor.needsFuel()) {
+                AnchorRules.remember(leftoverFuel.computeIfAbsent(anchor.ownerId, k -> new ArrayList<>()),
+                        AnchorRules.leftoverTicks(anchor.expiry, now));
             }
+            save();
+            Sanctuary.LOGGER.info("[sanctuary] Sanctuary anchor removed at {},{}",
+                    (int) Math.floor(anchor.x), (int) Math.floor(anchor.z));
         }
-        return false;
     }
 
+    /** Column test, for the one-anchor-per-column rule in {@link #ensureRegistered} only. */
     private static boolean near(PlacedAnchor a, double px, double pz) {
         return Math.abs(a.x - px) < 0.51 && Math.abs(a.z - pz) < 0.51;
     }
@@ -279,6 +325,10 @@ public class AnchorState {
                     if (s.anchors == null) {
                         s.anchors = new ArrayList<>();
                     }
+                    if (s.leftoverFuel == null) {
+                        s.leftoverFuel = new HashMap<>();
+                    }
+                    s.leftoverFuel.values().removeIf(l -> l == null || l.isEmpty() || l.contains(null));
                     // Backfill anchor ids on legacy entries so every anchor is targetable.
                     boolean dirty = false;
                     for (PlacedAnchor a : s.anchors) {
@@ -292,16 +342,27 @@ public class AnchorState {
                     }
                     return s;
                 }
+                throw new IOException("the file is empty");
             }
         } catch (Exception e) {
-            Sanctuary.LOGGER.warn("[sanctuary] Failed to load anchors; starting empty", e);
+            unreadable = true;
+            Path kept = StoreIO.quarantine(path());
+            saveBlocked = kept == null;
+            Sanctuary.LOGGER.error("[sanctuary] Could not read the sanctuary anchors: the server runs WITHOUT them. {}",
+                    kept != null ? "The damaged file was kept as " + kept + ". Stop the server, repair it or take a"
+                            + " backup, and put it back as " + path().getFileName() + "."
+                            : "The damaged file " + path() + " could not be moved aside, so no anchor changes are"
+                            + " saved until it is repaired and the server restarted.", e);
         }
         return new AnchorState();
     }
 
     public void save() {
+        if (saveBlocked) {
+            return;
+        }
         try {
-            Files.writeString(path(), GSON.toJson(this));
+            StoreIO.writeAtomic(path(), GSON.toJson(this));
         } catch (IOException e) {
             Sanctuary.LOGGER.warn("[sanctuary] Failed to save anchors", e);
         }

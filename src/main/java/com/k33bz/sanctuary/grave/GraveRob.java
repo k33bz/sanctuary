@@ -1,11 +1,9 @@
 package com.k33bz.sanctuary.grave;
 
 import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -16,6 +14,8 @@ import net.minecraft.world.item.ItemStack;
 import com.k33bz.sanctuary.SanctuaryConfig;
 import com.k33bz.sanctuary.StatBoards;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
@@ -43,7 +43,9 @@ public final class GraveRob {
         boolean isOwner = grave.owner.equals(player.getUUID().toString());
         double elapsedHours = GraveLifecycle.elapsedDays(System.currentTimeMillis(), grave.diedAtMs) * 24.0;
         return GraveRobLogic.eligible(cfg.graveRobbingEnabled, isOwner, grave.inGraveyard, grave.looted,
-                cfg.graveRobNightOnly, Gravekeeper.isNight(level), elapsedHours, cfg.graveRobbableAfterHours);
+                cfg.graveRobNightOnly, Gravekeeper.isNight(level), elapsedHours, cfg.gravePublicHours,
+                cfg.graveRobbableAfterHours)
+                && !Graves.onlyUnreadable(level, grave);
     }
 
     /**
@@ -54,22 +56,17 @@ public final class GraveRob {
     public static void rob(ServerPlayer player, Graves.Grave grave, ServerLevel level, BlockPos pos,
                            SanctuaryConfig cfg) {
         Random rng = new Random();
-        var ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
+        List<JsonElement> unreadable = new ArrayList<>();
 
         int taken = 0;
         int shattered = 0;
-        for (JsonElement el : grave.items) {
+        for (ItemStack stack : Graves.readItems(level, grave, unreadable)) {
             GraveRobLogic.Fate fate = GraveRobLogic.fate(rng,
                     cfg.graveRobItemYieldFraction, cfg.graveRobItemDamageFraction);
             if (fate == GraveRobLogic.Fate.SHATTER) {
                 shattered++;
                 continue;
             }
-            var parsed = ItemStack.CODEC.parse(ops, el).result();
-            if (parsed.isEmpty()) {
-                continue;
-            }
-            ItemStack stack = parsed.get();
             if (fate == GraveRobLogic.Fate.YIELD_DAMAGED && stack.isDamageableItem()) {
                 int dmg = GraveRobLogic.damageValue(rng, stack.getMaxDamage());
                 if (dmg > 0) {
@@ -82,7 +79,7 @@ public final class GraveRob {
             }
             taken++;
         }
-        grave.items.clear();
+        Graves.keepUnreadable(grave, unreadable);
 
         // The buried soul — a flat reward (graves don't store the victim's XP; soul-retention keeps
         // that on the player), representing residue drawn up with the goods.
@@ -119,9 +116,13 @@ public final class GraveRob {
         }
 
         // Crumble the headstone: remove displays + record. The triggering block break drops normally.
-        Graves.killDisplays(level, grave);
-        Graves.store().graves.remove(grave);
+        // A grave that still holds entries this server cannot read stays.
+        if (grave.items.isEmpty()) {
+            Graves.killDisplays(level, grave);
+            Graves.store().graves.remove(grave);
+        }
         Graves.save();
+        Graves.saveTransfer(player, false);
 
         // Robber feedback + records + owner notice.
         StatBoards.addScore(player, "sanct_robbed", 1);
@@ -152,6 +153,6 @@ public final class GraveRob {
 
     private static void run(ServerLevel level, String command) {
         level.getServer().getCommands().performPrefixedCommand(
-                level.getServer().createCommandSourceStack().withSuppressedOutput(), command);
+                level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
     }
 }

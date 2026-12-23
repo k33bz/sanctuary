@@ -125,6 +125,10 @@ public final class RiftReset {
         long now = server.overworld().getGameTime();
         StringBuilder sb = new StringBuilder();
         sb.append("state=").append(state).append(dryRun ? " (dry-run)" : "");
+        sb.append(", seed=").append(store.seed == 0L ? "world" : Long.toString(store.seed));
+        if (store.reseedPending) {
+            sb.append(" (re-seed at next start)");
+        }
         if (state != State.IDLE) {
             sb.append(", preserved=").append(preserved.size())
               .append(", toClear=").append(toClear.size())

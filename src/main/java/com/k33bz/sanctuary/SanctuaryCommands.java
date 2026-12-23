@@ -402,6 +402,22 @@ public final class SanctuaryCommands {
                         return 1;
                     })))
                     .then(Commands.literal("remove").executes(safe(SanctuaryCommands::riftRemove)))
+                    // Re-seed: the gathering world is deleted and regenerated from a new seed at the next
+                    // server start (the seed is read while the level is constructed, so it cannot change live).
+                    .then(Commands.literal("reseed")
+                            .executes(safe(ctx -> riftReseed(ctx, 0L)))
+                            .then(Commands.literal("cancel").executes(safe(ctx -> {
+                                var store = com.k33bz.sanctuary.rift.RiftStore.get();
+                                store.reseedPending = false;
+                                store.reseedRequested = 0L;
+                                store.save();
+                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                        "Rift re-seed cancelled; the gathering world keeps its seed."), true);
+                                return 1;
+                            })))
+                            .then(Commands.argument("seed", com.mojang.brigadier.arguments.LongArgumentType.longArg())
+                                    .executes(safe(ctx -> riftReseed(ctx,
+                                            com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "seed"))))))
                     .then(Commands.literal("reset")
                             .executes(safe(ctx -> {
                                 boolean ok = com.k33bz.sanctuary.rift.RiftReset.requestManual(false);
@@ -1191,6 +1207,18 @@ public final class SanctuaryCommands {
     private static int metricsClear(CommandContext<CommandSourceStack> ctx) {
         com.k33bz.sanctuary.metrics.KillMetrics.clear();
         ctx.getSource().sendSuccess(() -> Component.literal("Kill metrics cleared."), true);
+        return 1;
+    }
+
+    /** Mark the gathering world for deletion and a new seed at the next start ({@code seed} 0 = random). */
+    private static int riftReseed(CommandContext<CommandSourceStack> ctx, long seed) {
+        var store = com.k33bz.sanctuary.rift.RiftStore.get();
+        store.reseedPending = true;
+        store.reseedRequested = seed;
+        store.save();
+        ctx.getSource().sendSuccess(() -> Component.literal("Rift re-seed requested ("
+                + (seed == 0L ? "random seed" : "seed " + seed)
+                + "). The gathering world is deleted and regenerated at the next server start."), true);
         return 1;
     }
 

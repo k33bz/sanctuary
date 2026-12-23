@@ -694,10 +694,10 @@ public final class Graves {
         killDisplays(level, grave);
         String block = grave.looted ? "minecraft:cracked_stone_bricks" : "minecraft:stone_bricks";
         String tag = GRAVE_TAG + "_" + grave.id;
-        // headstone slab
+        // headstone slab ("id" is the 26.3+ key; 26.2 and older read "Name", and a wrong key means air)
         run(level, String.format(Locale.ROOT,
                 "summon minecraft:block_display %.2f %.2f %.2f {Tags:[\"%s\",\"%s\"],"
-                        + "block_state:{Name:\"%s\"},transformation:{left_rotation:[0f,0f,0f,1f],"
+                        + "block_state:{id:\"%s\"},transformation:{left_rotation:[0f,0f,0f,1f],"
                         + "right_rotation:[0f,0f,0f,1f],translation:[-0.35f,0f,-0.1f],scale:[0.7f,0.9f,0.2f]}}",
                 grave.x, grave.y, grave.z, GRAVE_TAG, tag, block));
         // the owner's shrunk head, affixed on top

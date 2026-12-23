@@ -29,7 +29,9 @@ Known 26.2→26.3 deltas: `ServerPlayer.drop(stack, bool)` gained a `Prediction`
 `Feature` interface (hook `PlacedFeature.place`, type id via `FEATURE_TYPE.getKey(feature.codec())`);
 `EnderMan` → `Enderman`; `FarmlandBlock.turnToDirt` → instance `turnToBaseBlock`;
 `ChunkGenerator.tryGenerateStructure` lost `SectionPos` and gained `Climate.Sampler`;
-`VanillaRegistries.createLookup()` → `createReloadableLookup(createWorldLookup())`.
+`VanillaRegistries.createLookup()` → `createReloadableLookup(createWorldLookup())`;
+a block state in NBT/JSON uses `id`/`properties` instead of `Name`/`Properties` (a wrong key only logs
+"Serialization errors" and gives air).
 Known 26.3→26.4 deltas (26.4 rewrote the command system): a raw Brigadier argument type in
 `Commands.argument(...)` compiles but fails when the command tree is built ("Invalid argument type"),
 so use Minecraft's wrappers (`StringArgument.word()`, `DoubleArgument.doubleArg()`,

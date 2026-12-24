@@ -49,16 +49,16 @@ public final class LoginGuardConfig {
     public boolean enabled = true;
 
     /**
-     * Names that may only join from an allowed CIDR (case-insensitive). Seeded with the owner and
-     * the current bot roster; keep it in sync when bots are renamed (or have the botfarm supervisor
-     * write this list — a later phase). The real fix is {@code online-mode=true} with paid accounts.
+     * Names that may only join from an allowed CIDR (case-insensitive). Empty by default: which names
+     * need it differs per server (staff and bots of an offline-mode one). Until 0.8.17 this was
+     * seeded with gmc101's own list, which reserved those names on every server that ran the mod.
+     * The real fix is {@code online-mode=true} with paid accounts.
      */
-    public List<String> protectedNames = defaultProtectedNames();
+    public List<String> protectedNames = new ArrayList<>();
 
     /**
-     * Source networks a protected name may connect from. Defaults: loopback + the LAN the bots and
-     * servers live on ({@code 192.168.11.0/24}, verified as the real source IP the server logs — no
-     * docker-gateway rewriting). Add your WireGuard subnet / WAN address for remote owner access.
+     * Source networks a protected name may connect from. Default: loopback only. Add the LAN, VPN
+     * subnet or WAN address your staff and bots come from, as the server log shows it.
      * <b>Never add a docker bridge range</b> — that would let a mangled-source WAN attempt through.
      */
     public List<String> allowedCidrs = defaultAllowedCidrs();
@@ -81,79 +81,114 @@ public final class LoginGuardConfig {
 
     // ---- defaults ----------------------------------------------------------
 
-    private static List<String> defaultProtectedNames() {
-        List<String> l = new ArrayList<>();
-        l.add("k33bz");
-        // Current bot roster (2026-07-23). Renames must be mirrored here.
-        for (String bot : new String[]{"Doc", "Grumpy", "Lunk", "wheat1", "Sugar", "Sawyer", "Forge", "Stew"}) {
-            l.add(bot);
-        }
-        return l;
-    }
-
     private static List<String> defaultAllowedCidrs() {
         List<String> l = new ArrayList<>();
         l.add("127.0.0.0/8");   // loopback (v4)
         l.add("::1/128");       // loopback (v6)
-        l.add("192.168.11.0/24"); // the LAN: bots (.183), gmc101 (.120), owner LAN machines
         return l;
     }
 
     // ---- load / hot-reload -------------------------------------------------
 
-    /** Current config, reloaded from disk when the file changed. Never returns null. */
+    /**
+     * Current config, reloaded from disk when the file changed. Never returns null. Also called once at
+     * server start, so a broken file is reported, and a good one copied, before anyone can log in.
+     */
     public static LoginGuardConfig get() {
+        return get(configFile());
+    }
+
+    static LoginGuardConfig get(Path file) {
         long mtime = -1L;
         try {
-            mtime = Files.exists(configFile()) ? Files.getLastModifiedTime(configFile()).toMillis() : 0L;
+            mtime = Files.exists(file) ? Files.getLastModifiedTime(file).toMillis() : 0L;
             LoginGuardConfig c = cached;
             if (c != null && mtime == cachedMtime) {
                 return c;
             }
-            c = load();
+            c = load(file);
             cached = c;
-            cachedMtime = mtime;
+            // A file load() has just written is read once more, so deleting it again right away counts.
+            cachedMtime = mtime == 0L && Files.exists(file) ? -1L : mtime;
             return c;
         } catch (Exception e) {
-            // On any error, fall back to the last good config (or the defaults) so a bad edit never
-            // locks the server out — the guard is protection, not a foot-gun. The file is left as it
-            // is and read again at the next login.
-            LoginGuardConfig c = cached;
+            // On any error, fall back to the last good config so a bad edit neither locks the server out
+            // nor drops the protection: the one in memory, after a restart its copy on disk. The file is
+            // left as it is and read again at the next login.
+            LoginGuardConfig c = cached != null ? cached : lastGood(file);
             if (reportedMtime != mtime || mtime == -1L) {
                 reportedMtime = mtime;
-                Sanctuary.LOGGER.error("login-guard: {} could not be read; using {} until it is fixed", configFile(),
-                        c != null ? "the last good settings" : "the DEFAULT protected names and networks", e);
+                Sanctuary.LOGGER.error("login-guard: {} could not be read; using {} until it is fixed", file,
+                        c != null ? "the last good settings" : "the DEFAULTS, which reserve NO names", e);
             }
             return c != null ? c : new LoginGuardConfig();
         }
     }
 
-    /** Writes the defaults only when there is no file; throws when there is one that cannot be read. */
-    private static LoginGuardConfig load() throws IOException {
-        if (Files.exists(configFile())) {
-            return parse(Files.readString(configFile()));
+    /** What a restart does to the state in memory; for tests. */
+    static void forget() {
+        cached = null;
+        cachedMtime = -1L;
+        reportedMtime = -1L;
+    }
+
+    /**
+     * Throws when there is a file that cannot be read. Every version that could be read is copied to
+     * {@link #copyOf}. A missing file is written again from that copy, so losing it does not silently
+     * open the reserved names; only when there is no copy either does it get the defaults.
+     */
+    static LoginGuardConfig load(Path file) throws IOException {
+        if (!Files.notExists(file)) { // not the same as exists(): both are false when nobody can tell
+            String json = Files.readString(file);
+            LoginGuardConfig c = parse(json);
+            write(copyOf(file), json);
+            Sanctuary.LOGGER.info("login-guard: {} reserved name(s), {} allowed network(s)",
+                    c.protectedNames.size(), c.allowedCidrs.size());
+            return c;
         }
-        LoginGuardConfig c = new LoginGuardConfig();
-        c.save();
+        LoginGuardConfig c = lastGood(file);
+        if (c != null) {
+            Sanctuary.LOGGER.warn("login-guard: {} was missing and is restored from {}; delete both to reset it",
+                    file, copyOf(file).getFileName());
+        } else if (Files.notExists(copyOf(file))) {
+            c = new LoginGuardConfig();
+        } else {
+            throw new IOException(file + " is missing and its copy cannot be read");
+        }
+        write(file, GSON.toJson(c));
         return c;
+    }
+
+    /** The newest version of the file that could be read, or null when there is none. */
+    static LoginGuardConfig lastGood(Path file) {
+        try {
+            return parse(Files.readString(copyOf(file)));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Path copyOf(Path file) {
+        return file.resolveSibling(file.getFileName() + ".last-good");
     }
 
     /** Throws on broken or empty JSON. */
     static LoginGuardConfig parse(String json) {
         LoginGuardConfig c = GSON.fromJson(json, LoginGuardConfig.class);
         if (c == null) throw new com.google.gson.JsonSyntaxException("the file is empty");
-        if (c.protectedNames == null) c.protectedNames = defaultProtectedNames();
+        if (c.protectedNames == null) c.protectedNames = new ArrayList<>();
         if (c.allowedCidrs == null) c.allowedCidrs = defaultAllowedCidrs();
         if (c.allowedNamePrefixes == null) c.allowedNamePrefixes = new ArrayList<>();
         if (c.kickMessage == null) c.kickMessage = new LoginGuardConfig().kickMessage;
         return c;
     }
 
-    private void save() {
+    private static void write(Path file, String json) {
         try {
-            StoreIO.writeAtomic(configFile(), GSON.toJson(this));
-        } catch (IOException ignored) {
-            // best-effort; a read-only config dir just means no seed file, defaults still apply
+            StoreIO.writeAtomic(file, json);
+        } catch (IOException e) {
+            // Best effort: the settings that were read still apply, but a restart may not find them.
+            Sanctuary.LOGGER.warn("login-guard: {} could not be written: {}", file, e.toString());
         }
     }
 

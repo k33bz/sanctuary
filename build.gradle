@@ -89,9 +89,12 @@ test {
 
 processResources {
     inputs.property "version", project.version
+    inputs.property "loader_version", project.loader_version
     filteringCharset "UTF-8"
     filesMatching("fabric.mod.json") {
-        expand "version": project.version
+        // The minimum loader is the one the jar is built against: an older one accepts the jar and then
+        // crashes at boot (0.19.5 jar on 0.19.3: MixinExtras ClassCastException in BreakDoorGoal).
+        expand "version": project.version, "loader_version": project.loader_version
     }
 }
 

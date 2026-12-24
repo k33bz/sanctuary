@@ -162,9 +162,26 @@ characters).
 ## Achievements and rewards (rewards need Postbox 0.1.6+)
 
 Sanctuary adds a "Sanctuary" tab to the advancements screen (data files under
-`data/sanctuary/advancement/achievements/`; vanilla clients see it with no pack). When a player completes
-an advancement listed in `achievementRewards`, they are mailed a parcel: a bundle with a letter and the
-items. Each entry:
+`data/sanctuary/advancement/achievements/`; vanilla clients see it with no pack). Every achievement mails a
+reward: when a player completes an advancement that the game announces in chat, vanilla or from a datapack,
+they get a parcel, a bundle with a letter and the items. Recipe unlocks and silent tab roots pay nothing.
+
+What an achievement pays depends on its frame:
+
+```json
+"achievementFrameRewards": {
+  "task": [ { "id": "minecraft:emerald", "count": 2 } ],
+  "goal": [ { "id": "minecraft:diamond", "count": 1 } ],
+  "challenge": [ { "id": "minecraft:diamond", "count": 3 } ]
+}
+```
+
+An empty list means that frame pays nothing. `achievementNoReward` leaves out single ids or, with a trailing
+`*`, a whole datapack: `["minecraft:story/mine_stone", "blazeandcave:*"]`. Look at this before you install a
+pack with hundreds of advancements.
+
+An advancement listed in `achievementRewards` pays what is written there instead, with your own letter.
+`achievementNoReward` does not touch these entries. Each one:
 
 ```json
 { "advancement": "sanctuary:achievements/first_light", "title": "A Light in the Wild",
@@ -175,7 +192,17 @@ items. Each entry:
 about 170 characters. The sender is `guideMailFrom`; names matching `guideMailSkipNames` get nothing.
 Rewards are held back until a player has played `achievementMinPlayMinutes` (30; `/sanctuary set
 achievements.minPlayMinutes`, 0 = mail at once), so throwaway accounts cannot farm the easy ones; nothing
-earned earlier is lost. `achievementsEnabled: false` switches the feature off. Each reward is paid once per player per world
+earned earlier is lost. When more than `achievementCombineAbove` (3; `/sanctuary set
+achievements.combineAbove`, 0 = always) frame rewards are due at once, they come as one "Past Achievements"
+parcel instead of a letter each. That is what a veteran gets on the first join after the update, for
+everything earned before it. A total that does not fit one parcel (26 stacks) comes as several.
+
+`achievementsEnabled: false` switches the feature off. Each reward is paid once per player per world
 (`sanctuary_rewards.json` in the world folder). To test one: `advancement grant <player> only <id>`
 (on an account past the minimum playtime).
+
+With a Postbox older than 0.1.6 the log says so once and rewards wait until it is updated. Postbox 0.2.0 or
+newer is better still: older ones drop a parcel when the player already has `maxQueued` letters waiting.
+Postbox 0.2.0 also mails every player a "How to Send Mail" letter and has Castle, a pen pal who writes back.
+Its Pen Pal achievement is a `goal`, so it pays a diamond through the rule above.
 

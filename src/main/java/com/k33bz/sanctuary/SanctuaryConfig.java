@@ -386,6 +386,35 @@ public class SanctuaryConfig {
     // Minutes a player must have played before rewards are mailed; earlier ones wait until then. Keeps
     // throwaway accounts from farming the easy ones (offline-mode servers). 0 = mail at once.
     public double achievementMinPlayMinutes = 30.0;
+    // Every other advancement that is announced in chat (vanilla and datapacks; no recipes, no tab roots)
+    // pays by its frame: [{id, count}] each, an empty list = that frame pays nothing. achievementNoReward
+    // leaves advancement ids out (trailing * = prefix, "somepack:*" = a whole datapack); it does not
+    // touch the entries in achievementRewards, which are paid instead of the frame's reward.
+    public AchievementFrameRewards achievementFrameRewards = new AchievementFrameRewards();
+    public List<String> achievementNoReward = new ArrayList<>();
+    // More than this many frame rewards due at once (a veteran's first join, the minimum playtime
+    // reached) come as one "Past Achievements" parcel instead of a letter each. 0 = always one parcel.
+    public int achievementCombineAbove = 3;
+
+    public static class AchievementFrameRewards {
+        public List<AchievementLogic.Gift> task = gift("minecraft:emerald", 2);
+        public List<AchievementLogic.Gift> goal = gift("minecraft:diamond", 1);
+        public List<AchievementLogic.Gift> challenge = gift("minecraft:diamond", 3);
+
+        private static List<AchievementLogic.Gift> gift(String id, int count) {
+            return new ArrayList<>(List.of(new AchievementLogic.Gift(id, count)));
+        }
+
+        /** The gifts for an advancement frame by its data name; a frame without a list pays nothing. */
+        public List<AchievementLogic.Gift> of(String frame) {
+            return switch (frame) {
+                case "task" -> task;
+                case "goal" -> goal;
+                case "challenge" -> challenge;
+                default -> List.of();
+            };
+        }
+    }
 
     public boolean riftsEnabled = true;
     public String riftDimension = "sanctuary:rssworld";
@@ -711,9 +740,16 @@ public class SanctuaryConfig {
         try {
             return read(path);
         } catch (IOException | RuntimeException e) {
-            Sanctuary.LOGGER.error("[sanctuary] {} could not be read; starting on DEFAULT settings", path, e);
+            Sanctuary.LOGGER.error("[sanctuary] {} could not be read; starting on DEFAULT settings, with "
+                    + "achievement rewards off", path, e);
         }
         SanctuaryConfig cfg = new SanctuaryConfig();
+        // Mailed rewards cannot be taken back, and the unreadable file may have switched them off.
+        // Nothing is recorded meanwhile, so whatever is due is paid once the admin's file is back.
+        cfg.achievementRewards = new ArrayList<>();
+        cfg.achievementFrameRewards.task = new ArrayList<>();
+        cfg.achievementFrameRewards.goal = new ArrayList<>();
+        cfg.achievementFrameRewards.challenge = new ArrayList<>();
         cfg.save(path);
         return cfg;
     }

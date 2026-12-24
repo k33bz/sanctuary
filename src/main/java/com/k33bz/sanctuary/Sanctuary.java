@@ -66,6 +66,9 @@ public class Sanctuary implements ModInitializer {
         // The crafted-sanctuary chain: two component-aware special recipes (Raw Wild Membrane;
         // Sanctuary Crystal) whose serializers must be registered before datapacks load.
         com.k33bz.sanctuary.anchor.SanctuaryRecipes.register();
+        // Read the login guard now, not at the first login: see LoginGuardConfig.get().
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING
+                .register(server -> com.k33bz.sanctuary.guard.LoginGuardConfig.get());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED
                 .register(StatBoards::ensureObjectives);
         // Clear courier allays orphaned in graveyards by the pre-0.8.1 buggy spawn (they never

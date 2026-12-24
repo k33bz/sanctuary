@@ -22,6 +22,32 @@ Loom 1.20 on Gradle 9.9.4.
   gathering-world chunk generation, heal report, no mixin/tick/entrypoint errors). Flan has no 26.4.1
   build, so that integration was not exercised.
 
+## 0.8.18.0
+
+**Defaults that only fitted gmc101, and the minimum loader.** Vanilla clients. Settings already saved in
+your config files are kept, so a server that ran an earlier version keeps the old values until you
+change them (see below).
+
+- **The minimum Fabric loader is the right one.** The jar said it accepts 0.19.3, but it is built against
+  0.20.1. It now asks for 0.20.1, and always for the loader it was built against.
+- **No names are reserved by default.** The login guard came with gmc101's owner, bots and LAN, so any
+  server running the mod refused those names from outside, real accounts included. `protectedNames` is now
+  empty and `allowedCidrs` is loopback only.
+- **A broken or missing guard file does not open your reserved names.** After a restart the mod used to
+  fall back to that built-in list. It now keeps a copy of the newest version it could read
+  (`sanctuary_login_guard.json.last-good`), uses it while the file is broken and restores the file from it
+  when it is gone. To go back to the defaults, delete both. The file is now read at server start, so a
+  mistake shows up in the log at once instead of at the first login.
+- **No rift is opened by default.** `riftDefaultPortal` was a ruined portal in gmc101's world
+  (-490 63 276), and every other server got a gateway to the gathering world at that spot, whatever stood
+  there. It is now empty.
+
+**If your server ran 0.8.17.0 or older and is not gmc101:**
+
+- Remove the names and networks that are not yours from `config/sanctuary_login_guard.json`.
+- Run `/execute in minecraft:overworld positioned -490 63 276 run sanctuaryrift remove` once. The rift
+  stays closed after that.
+
 ## 0.8.17.0
 
 **The medium and low findings of the 2026-12-23 audit.** Vanilla clients.

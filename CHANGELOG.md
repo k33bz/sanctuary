@@ -26,6 +26,46 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on `26.1` too (identical to `main`'s copy)
 and uses the deployed commit's own badge scripts. The next deploy of 26.1 fills the badge.
 
+## 0.8.19.0
+
+**Every achievement mails a reward.** Vanilla clients. Needs Postbox 0.1.6 or newer; 0.2.0 is recommended.
+
+Only the nine advancements listed in `achievementRewards` paid anything, so on most achievements a player
+got a toast and no mail. Now every advancement that is announced in chat, vanilla or from a datapack, pays by
+its frame: a task 2 emeralds, a goal 1 diamond, a challenge 3 diamonds. Recipe unlocks and the silent roots
+of the tabs pay nothing. Your entries in `achievementRewards` are unchanged and win over the frame.
+
+**Before you update:**
+
+- **It is on by default and it looks back.** Players are paid for everything they completed before the
+  update, on their next join (once they have played `achievementMinPlayMinutes`). A saved config without the
+  new keys gets the defaults, also if you emptied `achievementRewards` to pay nothing. To pay nothing, empty
+  the three lists in `achievementFrameRewards` or set `achievementsEnabled` to false.
+- **Datapacks with hundreds of advancements pay for each one.** Leave a pack out with
+  `"achievementNoReward": ["somepack:*"]`.
+
+What changed besides:
+
+- **Many rewards at once come as one parcel.** With more than `achievementCombineAbove` (3) due, a veteran
+  gets a single "Past Achievements" parcel with everything added up instead of dozens of letters. Postbox
+  packs at most 26 stacks and silently leaves out the rest, so a larger total is sent as several parcels.
+- **Rewards wait for a Postbox that can carry them.** Postbox before 0.1.6 ignores the items of a request.
+  The reward arrived as a letter without its gift and was recorded as paid. Sanctuary now checks the version,
+  logs one warning and keeps the rewards pending until Postbox is updated.
+- **A gift that is not an item is not counted as paid.** A typo in `achievementFrameRewards` or
+  `achievementRewards` is named in the log at server start and left out. If nothing is left the reward stays
+  pending; an entry with a typo used to be recorded as paid.
+- **A config or record that cannot be read pays nothing.** With a syntax error in `sanctuary.json` the server
+  starts on default settings, and those would have paid rewards the file had switched off; they now stay off
+  until the file is fixed. An empty `sanctuary_rewards.json` (a power loss can leave one) counted as "nobody
+  was paid yet" and paid everybody again. Now it stops the rewards with a warning.
+
+New settings: `achievementFrameRewards`, `achievementNoReward`, `achievementCombineAbove` (also
+`/sanctuary set achievements.combineAbove`).
+
+Postbox 0.2.0 mails every player a "How to Send Mail" letter and has Castle, a pen pal who writes back. Its
+Pen Pal achievement is a goal, so it pays a diamond here, on top of the gift in Castle's letter.
+
 ## 0.8.18.0
 
 **Defaults that only fitted gmc101, and the minimum loader.** Vanilla clients. Settings already saved in

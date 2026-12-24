@@ -5,21 +5,30 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.DisplayInfo;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Achievements: advancements this mod ships as data ({@code data/sanctuary/advancement/achievements/})
@@ -28,12 +37,13 @@ import java.util.Map;
  *
  * <p>Advancements whose trigger vanilla cannot detect use {@code minecraft:impossible} and are granted
  * from code with {@link #grant}. Rewards ({@code achievementRewards}) are keyed by advancement id and
- * may point at any advancement, vanilla ones included. A slow sweep mails a reward once the
+ * may point at any advancement, vanilla ones included. Every other advancement the game announces in
+ * chat pays by its frame ({@code achievementFrameRewards}). A slow sweep mails a reward once the
  * advancement is done; what each player has been sent is kept in {@code sanctuary_rewards.json} in
  * the world folder, so it resets with the world exactly as advancement progress does.
  *
  * <p>Delivery uses Postbox's drop-folder with an {@code items} list (Postbox 0.1.6+), which arrives
- * as a parcel. Without Postbox nothing is sent and nothing is recorded, so rewards are not lost.
+ * as a parcel. Without such a Postbox nothing is sent and nothing is recorded, so rewards are not lost.
  */
 public final class Achievements {
     private Achievements() {
@@ -50,6 +60,10 @@ public final class Achievements {
     private static Path statePath;
     private static boolean readFailed = false;
     private static long tick = 0;
+    /** Whether the installed Postbox delivers items; null until looked up. */
+    private static Boolean postboxDelivers;
+    /** Keeps the file names of rewards by frame apart: a later one must not replace a waiting one. */
+    private static int posted = 0;
 
     /** Forget the loaded record (server start: the world, and so the file, may have changed). */
     public static void reset(MinecraftServer server) {
@@ -60,7 +74,7 @@ public final class Achievements {
     }
 
     /** Say how many shipped advancements the game loaded, loudly when one is missing, and name any
-     *  configured reward whose advancement does not exist (a typo would otherwise never pay). */
+     *  configured reward whose advancement or item does not exist (a typo would otherwise never pay). */
     private static void reportLoaded(MinecraftServer server) {
         try {
             List<String> missing = new ArrayList<>();
@@ -88,6 +102,23 @@ public final class Achievements {
                         Sanctuary.LOGGER.warn("[sanctuary] achievementRewards names an advancement that "
                                 + "does not exist: '{}'; it will never pay", r.advancement);
                     }
+                    for (AchievementLogic.Gift g : r.items) {
+                        if (!isItem(g)) {
+                            Sanctuary.LOGGER.warn("[sanctuary] the achievementRewards entry for '{}' has a gift "
+                                    + "that is not an item and a count above 0: {}; it is left out", r.advancement,
+                                    g == null ? "null" : "'" + g.id + "' x" + g.count);
+                        }
+                    }
+                }
+            }
+            if (cfg != null) {
+                for (String frame : List.of("task", "goal", "challenge")) {
+                    for (AchievementLogic.Gift g : cfg.achievementFrameRewards.of(frame)) {
+                        if (!isItem(g)) {
+                            Sanctuary.LOGGER.warn("[sanctuary] achievementFrameRewards.{} has a gift that is "
+                                    + "not an item and a count above 0: '{}' x{}; it is left out", frame, g.id, g.count);
+                        }
+                    }
                 }
             }
         } catch (Exception e) {
@@ -100,6 +131,9 @@ public final class Achievements {
             try {
                 if (statePath != null && Files.exists(statePath)) {
                     state = GSON.fromJson(Files.readString(statePath), Sent.class);
+                    if (state == null || state.players == null) {
+                        throw new java.io.IOException("the file is empty");
+                    }
                 }
             } catch (Exception e) {
                 // An empty record here would pay every reward again, so stop sending instead.
@@ -168,21 +202,35 @@ public final class Achievements {
         return out;
     }
 
-    /** Slow sweep: mail the reward for every configured advancement an online player has completed. */
+    /** An old Postbox ignores the items: rewards would arrive empty and count as paid. */
+    private static boolean postboxDelivers() {
+        if (postboxDelivers == null) {
+            ModContainer mod = FabricLoader.getInstance().getModContainer("postbox").orElse(null);
+            String version = mod == null ? null : mod.getMetadata().getVersion().getFriendlyString();
+            postboxDelivers = version != null && AchievementLogic.deliversItems(version);
+            if (version != null && !postboxDelivers) {
+                Sanctuary.LOGGER.warn("[sanctuary] Postbox {} cannot deliver items; achievement rewards wait "
+                        + "until it is updated to 0.1.6 or newer", version);
+            }
+        }
+        return postboxDelivers;
+    }
+
+    /** Slow sweep: mail the reward for every advancement an online player has completed. */
     public static void tick(MinecraftServer server) {
         if (++tick % POLL_TICKS != 0) {
             return;
         }
         SanctuaryConfig cfg = Sanctuary.CONFIG;
-        if (cfg == null || !cfg.achievementsEnabled || cfg.achievementRewards == null
-                || cfg.achievementRewards.isEmpty() || statePath == null
-                || !FabricLoader.getInstance().isModLoaded("postbox")) {
+        if (cfg == null || !cfg.achievementsEnabled || cfg.achievementRewards == null || statePath == null
+                || !postboxDelivers()) {
             return;
         }
         state();
         if (readFailed) {
             return;
         }
+        Set<String> own = AchievementLogic.ownKeys(cfg.achievementRewards);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             // Too new: nothing is recorded, so a later sweep pays everything earned until then.
             if (skipped(cfg, player) || !AchievementLogic.playedEnough(
@@ -195,7 +243,8 @@ public final class Achievements {
                     continue;
                 }
                 String key = AchievementLogic.key(reward.advancement);
-                if (done.contains(key) || !completed(server, player, key)) {
+                if (done.contains(key) || !completed(server, player, key)
+                        || reward.items.stream().noneMatch(Achievements::isItem)) { // a typo: pay once it is fixed
                     continue;
                 }
                 // Record first and only send once the record is on disk: a reward that cannot be
@@ -205,9 +254,57 @@ public final class Achievements {
                     done.remove(key);
                     return;
                 }
-                post(cfg, player, reward, key);
+                post(cfg, player, AchievementLogic.letterTitle(reward), AchievementLogic.letterPage(reward),
+                        reward.items, GuideMailLogic.safeId(key), key);
+            }
+            for (AchievementLogic.Batch batch : AchievementLogic.batches(earned(server, cfg, own, player, done),
+                    cfg.achievementCombineAbove, Achievements::maxStack)) {
+                done.addAll(batch.keys());
+                if (!save()) {
+                    done.removeAll(batch.keys());
+                    return;
+                }
+                String what = batch.keys().size() == 1 ? batch.keys().get(0) : batch.keys().size() + " achievements";
+                for (AchievementLogic.Parcel parcel : batch.parcels()) {
+                    post(cfg, player, parcel.title(), parcel.page(), parcel.gifts(),
+                            System.currentTimeMillis() + "-" + ++posted, what);
+                }
             }
         }
+    }
+
+    /** The unpaid rewards by frame: advancements the player has completed and the game announces in
+     *  chat (so no recipe unlocks and no silent tab roots). */
+    private static List<AchievementLogic.Earned> earned(MinecraftServer server, SanctuaryConfig cfg, Set<String> own,
+                                                       ServerPlayer player, List<String> done) {
+        List<AchievementLogic.Earned> out = new ArrayList<>();
+        Set<String> paid = new HashSet<>(done);
+        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            DisplayInfo display = holder.value().display().orElse(null);
+            String key = holder.id().toString();
+            if (display == null || !display.announceToChat() || paid.contains(key)
+                    || !player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                continue;
+            }
+            List<AchievementLogic.Gift> gifts = AchievementLogic.frameGifts(cfg, own, key,
+                    display.type().getSerializedName(), Achievements::maxStack);
+            if (!gifts.isEmpty()) {
+                out.add(new AchievementLogic.Earned(key, display.title().getString(),
+                        display.description().getString(), gifts));
+            }
+        }
+        return out;
+    }
+
+    private static boolean isItem(AchievementLogic.Gift g) {
+        return AchievementLogic.usable(g) && maxStack(g.id.trim()) > 0;
+    }
+
+    /** Stack size of an item as Postbox reckons it; 0 when there is no such item. */
+    private static int maxStack(String itemId) {
+        Identifier id = Identifier.tryParse(itemId);
+        Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+        return item == null || item == Items.AIR ? 0 : new ItemStack(item).getMaxStackSize();
     }
 
     private static boolean completed(MinecraftServer server, ServerPlayer player, String key) {
@@ -221,21 +318,21 @@ public final class Achievements {
     }
 
     /** Drop one parcel request into Postbox's outbox (temp name first, then renamed). */
-    private static void post(SanctuaryConfig cfg, ServerPlayer player, AchievementLogic.Reward reward, String key) {
+    private static void post(SanctuaryConfig cfg, ServerPlayer player, String title, String page,
+                             List<AchievementLogic.Gift> gifts, String fileId, String what) {
         try {
             String from = cfg.guideMailFrom == null || cfg.guideMailFrom.isBlank() ? "Admin" : cfg.guideMailFrom;
-            String page = AchievementLogic.letterPage(reward);
             JsonObject req = new JsonObject();
             req.addProperty("toUuid", player.getUUID().toString());
             req.addProperty("toName", player.getScoreboardName());
             req.addProperty("from", from);
-            req.addProperty("title", AchievementLogic.letterTitle(reward));
+            req.addProperty("title", title);
             req.addProperty("body", page);
             JsonArray pages = new JsonArray();
             pages.add(page);
             req.add("pages", pages);
             JsonArray items = new JsonArray();
-            for (AchievementLogic.Gift g : reward.items) {
+            for (AchievementLogic.Gift g : gifts) {
                 if (AchievementLogic.usable(g)) {
                     JsonObject o = new JsonObject();
                     o.addProperty("id", g.id.trim());
@@ -247,14 +344,15 @@ public final class Achievements {
 
             Path dir = FabricLoader.getInstance().getConfigDir().resolve("postbox_outbox");
             Files.createDirectories(dir);
-            String name = "sanctuary-reward-" + player.getUUID() + "-" + GuideMailLogic.safeId(key);
+            String name = "sanctuary-reward-" + player.getUUID() + "-" + fileId;
             Path tmp = dir.resolve(name + ".tmp");
-            Files.writeString(tmp, GSON.toJson(req));
+            // Not writeString: that throws on half an emoji, which a title cut to length can end in.
+            Files.write(tmp, GSON.toJson(req).getBytes(StandardCharsets.UTF_8));
             Files.move(tmp, dir.resolve(name + ".json"), StandardCopyOption.REPLACE_EXISTING);
-            Sanctuary.LOGGER.info("[sanctuary] achievement reward '{}' posted to {}", key,
+            Sanctuary.LOGGER.info("[sanctuary] achievement reward '{}' posted to {}", what,
                     player.getScoreboardName());
         } catch (Exception e) {
-            Sanctuary.LOGGER.warn("[sanctuary] could not post the reward for '{}' to {}", key,
+            Sanctuary.LOGGER.warn("[sanctuary] could not post the reward for '{}' to {}", what,
                     player.getScoreboardName(), e);
         }
     }

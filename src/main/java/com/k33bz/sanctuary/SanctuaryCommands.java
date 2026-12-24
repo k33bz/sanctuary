@@ -132,6 +132,7 @@ public final class SanctuaryCommands {
         num("respawn.minCostLevels", () -> cfg().respawnMinCostLevels, v -> cfg().respawnMinCostLevels = (int) Math.round(v), 0, 1000);
         num("respawn.escalationPerDeath", () -> cfg().respawnEscalationPerDeath, v -> cfg().respawnEscalationPerDeath = v, 0, 10);
         num("achievements.minPlayMinutes", () -> cfg().achievementMinPlayMinutes, v -> cfg().achievementMinPlayMinutes = v, 0, 100000);
+        num("achievements.combineAbove", () -> cfg().achievementCombineAbove, v -> cfg().achievementCombineAbove = (int) Math.round(v), 0, 100000);
         num("afk.minutes", () -> cfg().afkMinutes, v -> cfg().afkMinutes = v, 1, 120);
         num("restless.minInsomniaDays", () -> cfg().restlessMinInsomniaDays, v -> cfg().restlessMinInsomniaDays = (int) Math.round(v), 1, 30);
         num("restless.maxCount", () -> cfg().restlessMaxCount, v -> cfg().restlessMaxCount = (int) Math.round(v), 1, 10);

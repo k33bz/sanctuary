@@ -305,6 +305,17 @@ def run(s, results, has_repair):
           s.poll("execute in sanctuary:rssworld if block 4008 -64 4008 minecraft:bedrock", True, 90)
           and s.alive())
 
+    # A fresh server opens no rift by itself (up to 0.8.17 it opened one at gmc101's coordinates).
+    with open(os.path.join(s.workdir, "config", "sanctuary.json")) as f:
+        portal = json.load(f).get("riftDefaultPortal")
+    check("rifts: none is opened by default",
+          portal == [] and not any("default rift portal" in l for l in s.log), f"riftDefaultPortal={portal}")
+
+    # Nobody has logged in, so the file is only there if the guard is read at server start.
+    guard = os.path.join(s.workdir, "config", "sanctuary_login_guard.json")
+    names = json.load(open(guard)).get("protectedNames") if os.path.exists(guard) else "no file"
+    check("login guard: read at start, reserves no names by default", names == [], f"protectedNames={names}")
+
     # 7. The admin report command (System 12).
     if has_repair:
         s.drain()

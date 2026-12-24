@@ -150,7 +150,16 @@ def main() -> None:
     # Fabric Loader — latest stable
     loader = json.loads(fetch("https://meta.fabricmc.net/v2/versions/loader"))
     stable = next(v["version"] for v in loader if v.get("stable"))
+    old_loader = re.search(r"loader_version=(\S+)", props).group(1)
     bump_prop("loader_version", stable)
+    # The jar requires the loader it is built against, so what tells people which one to run moves along.
+    if stable != old_loader:
+        for name, before in (("README.md", "**Fabric Loader ≥ {}**"),
+                             ("deploy/test-server/Dockerfile", "ARG FABRIC_LOADER={}"),
+                             ("deploy/test-server/docker-compose.yml", "${{FABRIC_LOADER:-{}}}")):
+            path = ROOT / name
+            path.write_text(path.read_text(encoding="utf-8").replace(
+                before.format(old_loader), before.format(stable)), encoding="utf-8")
 
     # Fabric API — latest for this game version (Modrinth)
     api = json.loads(fetch(

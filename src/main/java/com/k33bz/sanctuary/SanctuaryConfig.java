@@ -421,7 +421,9 @@ public class SanctuaryConfig {
     // wild-only + frame-adjacency + the caps below (see com.k33bz.sanctuary.rift.RiftPortals.checkRuined).
     public int riftMaxPerPlayer = 8;             // max rift portals one player may open (0 = unlimited)
     public int riftMaxTotal = 500;               // global rift-portal cap — bounds the store + weekly-reset pads
-    public int[] riftDefaultPortal = {-490, 63, 276}; // a known ruined portal to pre-light green at boot
+    // [x, y, z] of an overworld ruined portal to open as a rift at every start; empty = none. It is opened
+    // whatever stands there, so it must be a spot in THIS world (0.8.17 and older had gmc101's built in).
+    public int[] riftDefaultPortal = {};
 
     // Phase-2: weekly LIVE regeneration of sanctuary:resource_world (blocks/entities/poi) OUTSIDE a
     // small preserved pad around each rift, so bases near rifts survive and the wild refreshes. OFF

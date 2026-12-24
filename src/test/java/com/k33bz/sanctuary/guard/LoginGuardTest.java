@@ -1,10 +1,16 @@
 package com.k33bz.sanctuary.guard;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -67,9 +73,24 @@ class LoginGuardTest {
 
     // ---- protected-name + address decision ---------------------------------
 
+    /** A file as 0.8.17 and older wrote it on gmc101: its names and its LAN, spelled out. */
+    private static final String GMC101 = "{\"enabled\": true, \"protectedNames\": [\"k33bz\", \"Doc\", \"Grumpy\"],"
+            + " \"allowedCidrs\": [\"127.0.0.0/8\", \"::1/128\", \"192.168.11.0/24\"]}";
+
+    /** The defaults used to be gmc101's list, so real accounts were refused on everyone else's server. */
+    @Test
+    void nothingIsReservedByDefault() throws Exception {
+        LoginGuardConfig c = new LoginGuardConfig();
+        assertEquals(List.of(), c.protectedNames);
+        assertEquals(List.of("127.0.0.0/8", "::1/128"), c.allowedCidrs);
+        assertFalse(c.isAllowedAddress(ip("192.168.11.183")), "no private network is trusted unasked");
+        assertTrue(c.isAllowedAddress(ip("127.0.0.1")));
+        assertEquals(List.of(), LoginGuardConfig.parse("{\"protectedNames\": null}").protectedNames);
+    }
+
     @Test
     void protectedNameIsCaseInsensitive() {
-        LoginGuardConfig c = new LoginGuardConfig();
+        LoginGuardConfig c = LoginGuardConfig.parse(GMC101);
         assertTrue(c.isProtected("k33bz"));
         assertTrue(c.isProtected("K33BZ"), "case must not be a bypass");
         assertTrue(c.isProtected("Doc"), "bot names are protected too");
@@ -79,7 +100,7 @@ class LoginGuardTest {
 
     @Test
     void reservedNameOnlyFromAllowedNetworks() throws Exception {
-        LoginGuardConfig c = new LoginGuardConfig(); // default LAN + loopback allowlist
+        LoginGuardConfig c = LoginGuardConfig.parse(GMC101);
         // The real bot host and the owner's LAN clear the guard.
         assertTrue(c.isAllowedAddress(ip("192.168.11.183")));
         assertTrue(c.isAllowedAddress(ip("127.0.0.1")));
@@ -138,9 +159,82 @@ class LoginGuardTest {
     void fileFromBeforeTheNameCheckGetsItsDefaults() {
         LoginGuardConfig c = LoginGuardConfig.parse("{\"enabled\": true, \"protectedNames\": [\"mine\"]}");
         assertTrue(c.isProtected("mine"));
-        assertFalse(c.isProtected("k33bz"), "the admin's list replaces the default one");
         assertTrue(c.rejectUnsafeNames);
         assertFalse(c.isAcceptableName("@a"));
         assertTrue(LoginGuardConfig.parse("{\"allowedNamePrefixes\": null}").isAcceptableName("Steve"));
+    }
+
+    /** The config a login sees right after a restart. */
+    private static LoginGuardConfig afterRestart(Path f) {
+        LoginGuardConfig.forget();
+        return LoginGuardConfig.get(f);
+    }
+
+    /** With no names built in, a file broken before a restart would otherwise leave every name open. */
+    @Test
+    void namesStayProtectedWhenTheFileIsBrokenAcrossARestart(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("sanctuary_login_guard.json");
+        assertNull(LoginGuardConfig.lastGood(f), "nothing to fall back to yet");
+        Files.writeString(f, GMC101);
+        assertTrue(afterRestart(f).isProtected("k33bz"));
+
+        String broken = GMC101.replace("[\"k33bz\",", "[\"k33bz\"");
+        Files.writeString(f, broken);
+        assertThrows(RuntimeException.class, () -> LoginGuardConfig.load(f));
+        LoginGuardConfig c = afterRestart(f);
+        assertTrue(c.isProtected("k33bz"));
+        assertFalse(c.isAllowedAddress(ip("203.0.113.7")));
+        assertTrue(c.isAllowedAddress(ip("192.168.11.183")));
+        assertEquals(broken, Files.readString(f), "the admin's file is not touched");
+
+        Files.writeString(f, "{\"protectedNames\": [\"other\"]}");
+        assertTrue(afterRestart(f).isProtected("other"));
+        assertFalse(LoginGuardConfig.lastGood(f).isProtected("k33bz"), "the copy follows the newest good version");
+    }
+
+    /** A lost file must not turn into the empty defaults, nor those replace the copy at the next login. */
+    @Test
+    void namesStayProtectedWhenTheFileGoesMissing(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("sanctuary_login_guard.json");
+        Files.writeString(f, GMC101);
+        assertTrue(afterRestart(f).isProtected("k33bz"));
+
+        Files.delete(f);
+        assertTrue(LoginGuardConfig.get(f).isProtected("k33bz"), "while running");
+        assertTrue(LoginGuardConfig.get(f).isProtected("k33bz"), "at the login after that");
+        Files.delete(f);
+        LoginGuardConfig c = afterRestart(f);
+        assertTrue(c.isProtected("k33bz"), "after a restart");
+        assertTrue(c.isAllowedAddress(ip("192.168.11.183")));
+        assertTrue(LoginGuardConfig.parse(Files.readString(f)).isProtected("k33bz"), "the file is back");
+
+        Files.delete(f);
+        Path copy = dir.resolve("sanctuary_login_guard.json.last-good");
+        Files.writeString(copy, "{");
+        assertTrue(LoginGuardConfig.get(f).isProtected("k33bz"), "an unreadable copy is not 'no copy'");
+        assertEquals("{", Files.readString(copy));
+
+        Files.delete(copy);
+        assertFalse(LoginGuardConfig.get(f).isProtected("k33bz"), "deleting both is how to reset it");
+    }
+
+    @Test
+    void deletingBothRightAfterARestoreResetsToo(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("sanctuary_login_guard.json");
+        Files.writeString(f, GMC101);
+        afterRestart(f);
+        Files.delete(f);
+        assertTrue(LoginGuardConfig.get(f).isProtected("k33bz"), "restored");
+        Files.delete(f);
+        Files.delete(dir.resolve("sanctuary_login_guard.json.last-good"));
+        assertFalse(LoginGuardConfig.get(f).isProtected("k33bz"));
+    }
+
+    @Test
+    void withoutFileAndCopyTheDefaultsAreWritten(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("sanctuary_login_guard.json");
+        assertEquals(List.of(), afterRestart(f).protectedNames);
+        assertEquals(List.of(), afterRestart(f).protectedNames);
+        assertTrue(Files.readString(f).contains("protectedNames"));
     }
 }

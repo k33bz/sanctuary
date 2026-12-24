@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -59,6 +60,15 @@ class SanctuaryConfigTest {
         Files.writeString(f, "{\"armorMax\": 7.0}");
         assertEquals(7.0, SanctuaryConfig.read(f).armorMax);
         assertEquals(0, setAside().size());
+    }
+
+    /** The default used to be a spot in gmc101's world, which opened a rift there on every server. */
+    @Test
+    void noRiftIsOpenedByDefaultAndASavedSpotIsKept() {
+        assertEquals(0, new SanctuaryConfig().riftDefaultPortal.length);
+        assertEquals(0, SanctuaryConfig.parse("{\"armorMax\": 7.0}").riftDefaultPortal.length);
+        assertArrayEquals(new int[]{-490, 63, 276},
+                SanctuaryConfig.parse("{\"riftDefaultPortal\": [-490, 63, 276]}").riftDefaultPortal);
     }
 
     @Test

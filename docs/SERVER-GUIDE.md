@@ -60,12 +60,14 @@ Sanctuary's own: `sanct_hatched`, `sanct_gen_best`, `sanct_toll`.
 ## Login guard
 
 `config/sanctuary_login_guard.json`, read again at the next login after an edit. If an edit breaks the
-file, the last good settings stay active (after a restart: the defaults) and the file is not touched.
+file, the last good settings stay active and the file is not touched. After a restart they come from
+`sanctuary_login_guard.json.last-good`, a copy the mod keeps of the newest version it could read. A
+missing file is restored from that copy too; delete both to go back to the defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `enabled` | true | switches the whole guard |
-| `protectedNames` / `allowedCidrs` | owner + bots / loopback + LAN | these names may only join from these networks |
+| `protectedNames` / `allowedCidrs` | [] / loopback | these names may only join from these networks; on an offline-mode server list your staff and bots, and the networks they come from |
 | `rejectUnsafeNames` | true | refuse names that are not 1-16 letters, digits or `_` (`@a` is read as "everyone" by commands) |
 | `allowedNamePrefixes` | [] | prefixes allowed in front of such a name; with Bedrock players through Floodgate set its prefix, e.g. `["."]` |
 | `kickMessage` | | shown when a protected name is refused |
@@ -106,6 +108,10 @@ of a Flan claim the finder may not build in. To get rid of one, stand within 8 b
 again. The blocks stay. Players who came in through it need another rift to leave, and the next
 reset no longer spares the ground around its far end. To allow a rift there again, delete the spot
 from `closed` in `config/sanctuary_rifts.json` while the server is stopped.
+
+`riftDefaultPortal` in `config/sanctuary.json` (`[x, y, z]`, empty by default) opens a rift at that
+overworld spot at the next start, for a gateway everyone can use from day one. Point it at a ruined
+portal of your own world: it is opened whatever stands there.
 
 **The reset.** Off by default (`riftReset`). `/sanctuaryrift status`, `reset`, `reset cancel` and
 `reset dryrun` run it by hand. During the warning rifts still lead out but not in; after it everyone

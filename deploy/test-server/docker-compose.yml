@@ -7,7 +7,7 @@ services:
       context: .
       args:
         MC_VERSION: ${MC_VERSION:-26.1.2}
-        FABRIC_LOADER: ${FABRIC_LOADER:-0.19.3}
+        FABRIC_LOADER: ${FABRIC_LOADER:-0.19.5}
         FABRIC_INSTALLER: ${FABRIC_INSTALLER:-1.1.2}
     container_name: mc-test-${MC_VERSION:-26.1.2}
     environment:

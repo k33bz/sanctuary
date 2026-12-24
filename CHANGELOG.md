@@ -26,6 +26,34 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on `26.1` too (identical to `main`'s copy)
 and uses the deployed commit's own badge scripts. The next deploy of 26.1 fills the badge.
 
+## 0.8.18.0
+
+**Defaults that only fitted gmc101, and the minimum loader.** Vanilla clients. Settings already saved in
+your config files are kept, so a server that ran an earlier version keeps the old values until you
+change them (see below).
+
+- **An old Fabric loader is refused instead of crashing the server.** The jar said it accepts loader
+  0.19.3, but it is built against 0.19.5, and on 0.19.3 the server died at boot with a
+  `ClassCastException` in `BreakDoorGoal`. It now asks for 0.19.5, and always for the loader it was
+  built against.
+- **No names are reserved by default.** The login guard came with gmc101's owner, bots and LAN, so any
+  server running the mod refused those names from outside, real accounts included. `protectedNames` is now
+  empty and `allowedCidrs` is loopback only.
+- **A broken or missing guard file does not open your reserved names.** After a restart the mod used to
+  fall back to that built-in list. It now keeps a copy of the newest version it could read
+  (`sanctuary_login_guard.json.last-good`), uses it while the file is broken and restores the file from it
+  when it is gone. To go back to the defaults, delete both. The file is now read at server start, so a
+  mistake shows up in the log at once instead of at the first login.
+- **No rift is opened by default.** `riftDefaultPortal` was a ruined portal in gmc101's world
+  (-490 63 276), and every other server got a gateway to the gathering world at that spot, whatever stood
+  there. It is now empty.
+
+**If your server ran 0.8.17.0 or older and is not gmc101:**
+
+- Remove the names and networks that are not yours from `config/sanctuary_login_guard.json`.
+- Run `/execute in minecraft:overworld positioned -490 63 276 run sanctuaryrift remove` once. The rift
+  stays closed after that.
+
 ## 0.8.17.0
 
 **The medium and low findings of the 2026-12-23 audit.** Vanilla clients.

@@ -73,7 +73,7 @@ history: [CHANGELOG.md](CHANGELOG.md) · design notes: [SPEC.md](SPEC.md)
 
 ## Install (server only)
 
-Drop the jar in `mods/` with **Fabric Loader ≥ 0.19.3**, the **Fabric API matching your MC
+Drop the jar in `mods/` with **Fabric Loader ≥ 0.20.1**, the **Fabric API matching your MC
 version** (table above), **Java 25**. First launch writes `config/sanctuary.json` — every
 lever tunes live in-game, no restarts.
 

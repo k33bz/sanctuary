@@ -1,9 +1,10 @@
 ---
 # Deploy a built Sanctuary jar to the live gmc101 Minecraft server and restart it.
 #
-# THE VERSION GUARD IS THE POINT OF THIS PLAYBOOK. gmc101 runs Minecraft 26.1.2;
-# the repo's main branch builds +26.2. Dropping a 26.2 jar onto a 26.1.2 server
-# breaks it on next start, and Fabric will not tell you politely. The play
+# THE VERSION GUARD IS THE POINT OF THIS PLAYBOOK. Each branch of this repo builds
+# for one Minecraft version, and gmc101 runs one of them (26.4.1, from main, since
+# 2026-12-24). A jar for another version breaks the server on its next start, and
+# Fabric will not tell you politely. The play
 # derives the server's real Minecraft version from the fabric-api jar already
 # installed and refuses to continue unless the new jar matches.
 - name: Deploy Sanctuary to gmc101

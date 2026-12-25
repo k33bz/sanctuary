@@ -12,12 +12,12 @@ Four version lines are kept at FEATURE parity (0.8.12.x on all four; `main` is 0
 for the 26.4.1 port). Version numbers are allowed to diverge when a fix only applies to one
 Minecraft version:
 
-- **`main`** targets **MC 26.4.1** (run dir `run264/`).
+- **`main`** targets **MC 26.4.1** (run dir `run264/`) — this is the line the **live gmc101
+  server runs** since 2026-12-24, and a merge to it deploys there. See the deploy notes in memory
+  before merging.
 - **`26.3`** targets **MC 26.3** (run dir `run263/`), kept for backports.
 - **`26.2`** targets **MC 26.2** (run dir `run262/`), kept for backports.
-- **`26.1`** targets **MC 26.1.2** — this is the line the **live gmc101 server actually runs**,
-  so treat it as the deploy branch, not a throwaway backport. See the deploy notes in memory
-  before shipping a jar there.
+- **`26.1`** targets **MC 26.1.2** (run dir `run/`), kept for backports; gmc101 ran it until 2026-12-24.
 
 Port a change across the lines with `git checkout <otherbranch> -- <paths>` then
 `git diff --cached HEAD` to catch API-delta clobbers. Three known 26.1↔26.2 deltas:

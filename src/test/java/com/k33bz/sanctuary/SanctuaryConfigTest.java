@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A typo in sanctuary.json used to replace every tuned setting on disk with the defaults. */
 class SanctuaryConfigTest {
@@ -36,6 +37,24 @@ class SanctuaryConfigTest {
         assertEquals(1, setAside().size());
         assertEquals(TYPO, Files.readString(setAside().get(0)));
         assertEquals(20.0, SanctuaryConfig.read(f).armorMax, "a readable default file is in place");
+    }
+
+    @Test
+    void aBrokenFilePaysNoAchievementRewards() throws Exception {
+        // The file may be the one that switches them off, and mailed diamonds do not come back.
+        Path f = dir.resolve("sanctuary.json");
+        Files.writeString(f, "{\"achievementNoReward\": \"somepack:*\"}"); // a string where a list belongs
+        SanctuaryConfig.load(f);
+        SanctuaryConfig restarted = SanctuaryConfig.load(f); // now reads the file written by the first
+        assertEquals(1, setAside().size());
+        for (SanctuaryConfig cfg : List.of(restarted, SanctuaryConfig.read(f))) {
+            assertTrue(cfg.achievementsEnabled);
+            assertTrue(cfg.achievementRewards.isEmpty());
+            for (String frame : List.of("task", "goal", "challenge")) {
+                assertTrue(cfg.achievementFrameRewards.of(frame).isEmpty(), frame);
+            }
+        }
+        assertFalse(SanctuaryConfig.load(dir.resolve("none.json")).achievementRewards.isEmpty(), "a new server pays");
     }
 
     @Test
@@ -115,5 +134,41 @@ class SanctuaryConfigTest {
         Files.writeString(f, text);
         SanctuaryConfig.load(f);
         assertEquals(text, Files.readString(setAside().get(0)));
+    }
+
+    /** gmc101's saved file has its own achievementRewards and none of the keys for rewards by frame. */
+    @Test
+    void aFileFromBeforeFrameRewardsPaysThemAndKeepsItsOwn() throws Exception {
+        Path f = dir.resolve("sanctuary.json");
+        Files.writeString(f, "{\"achievementsEnabled\": true, \"achievementMinPlayMinutes\": 45.0,"
+                + " \"achievementRewards\": [{\"advancement\": \"minecraft:end/kill_dragon\", \"title\": \"T\","
+                + " \"note\": \"N\", \"items\": [{\"id\": \"minecraft:emerald\", \"count\": 5}]}]}");
+        for (int boot = 1; boot <= 2; boot++) { // the second reads what the first wrote back
+            SanctuaryConfig c = SanctuaryConfig.read(f);
+            assertEquals(45.0, c.achievementMinPlayMinutes);
+            assertEquals(1, c.achievementRewards.size());
+            assertEquals(5, c.achievementRewards.get(0).items.get(0).count);
+            assertEquals("minecraft:emerald", c.achievementFrameRewards.task.get(0).id);
+            assertEquals(2, c.achievementFrameRewards.task.get(0).count);
+            assertEquals("minecraft:diamond", c.achievementFrameRewards.goal.get(0).id);
+            assertEquals(1, c.achievementFrameRewards.goal.get(0).count);
+            assertEquals("minecraft:diamond", c.achievementFrameRewards.challenge.get(0).id);
+            assertEquals(3, c.achievementFrameRewards.challenge.get(0).count);
+            assertEquals(List.of(), c.achievementNoReward);
+            assertEquals(3, c.achievementCombineAbove);
+        }
+    }
+
+    @Test
+    void anEmptiedFrameStaysEmptyAndTheOthersKeepTheirDefault() throws Exception {
+        Path f = dir.resolve("sanctuary.json");
+        Files.writeString(f, "{\"achievementFrameRewards\": {\"task\": [], \"challenge\": null}}");
+        for (int boot = 1; boot <= 2; boot++) {
+            SanctuaryConfig c = SanctuaryConfig.read(f);
+            assertEquals(0, c.achievementFrameRewards.task.size());
+            assertEquals(1, c.achievementFrameRewards.goal.size());
+            assertEquals(1, c.achievementFrameRewards.challenge.size());
+        }
+        assertEquals(1, SanctuaryConfig.parse("{\"achievementFrameRewards\": null}").achievementFrameRewards.task.size());
     }
 }

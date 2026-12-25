@@ -11,9 +11,8 @@ danger (mobs scale with distance from the nearest sanctuary anchor).
 Two version lines are kept at feature parity (currently 0.8.12.0 on both `main` and `26.1`):
 
 - **`main`** targets **MC 26.2** (run dir `run262/`).
-- **`26.1`** targets **MC 26.1.2** — this is the line the **live gmc101 server actually runs**,
-  so treat it as the deploy branch, not a throwaway backport. See the deploy notes in memory
-  before shipping a jar there.
+- **`26.1`** targets **MC 26.1.2** — kept for backports. The live gmc101 server ran it until
+  2026-12-24; it now runs 26.4.1 from `main`, and nothing deploys from this branch any more.
 
 Port a change across the two lines with `git checkout <otherbranch> -- <paths>` then
 `git diff --cached HEAD` to catch API-delta clobbers. Three known 26.1↔26.2 deltas:

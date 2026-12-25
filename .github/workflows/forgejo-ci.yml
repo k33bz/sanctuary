@@ -49,9 +49,11 @@ jobs:
           token: ${{ secrets.HARNESS_READ_TOKEN }}
           path: harness
 
+      # Corretto, not Temurin: setup-java asks api.adoptium.net for Temurin, and that
+      # service was taken offline on 2026-12-24 after a security incident.
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: '25'
           cache: gradle
 
@@ -244,7 +246,7 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: '25'
           cache: gradle
 

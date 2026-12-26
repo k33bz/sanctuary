@@ -32,7 +32,7 @@ jobs:
   # artifact service just to reach the test step. The artifact is still
   # published at the end - that is the delivery channel for the built jar.
   build-and-compat:
-    if: github.repository_owner == 'homelab'
+    if: github.repository_owner == 'minecraft'
     runs-on: debian-op
     outputs:
       gate_desc: ${{ steps.gate_summary.outputs.desc }}
@@ -45,7 +45,7 @@ jobs:
       - name: check out mc-test-harness
         uses: actions/checkout@v4
         with:
-          repository: homelab/mc-test-harness
+          repository: minecraft/mc-test-harness
           token: ${{ secrets.HARNESS_READ_TOKEN }}
           path: harness
 
@@ -209,7 +209,7 @@ jobs:
   # stale (it lacked this very file) while gmc101 deployed from Forgejo's.
   push-upstream:
     needs: build-and-compat
-    if: github.repository_owner == 'homelab' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/26.3' || github.ref == 'refs/heads/26.2' || github.ref == 'refs/heads/26.1')
+    if: github.repository_owner == 'minecraft' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/26.3' || github.ref == 'refs/heads/26.2' || github.ref == 'refs/heads/26.1')
     runs-on: debian-op
     steps:
       - uses: actions/checkout@v4
@@ -240,8 +240,8 @@ jobs:
   # rather than a single check.
   deploy-gmc101:
     needs: build-and-compat
-    if: github.repository_owner == 'homelab' && github.ref == 'refs/heads/main'
-    runs-on: debian-op
+    if: github.repository_owner == 'minecraft' && github.ref == 'refs/heads/main'
+    runs-on: debian-vw
     steps:
       - uses: actions/checkout@v4
 
@@ -259,13 +259,17 @@ jobs:
 
       - name: deploy via ansible
         env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          BW_SERVER: ${{ secrets.BW_SERVER }}
+          BW_EMAIL: ${{ secrets.BW_EMAIL }}
+          BW_PASSWORD: ${{ secrets.BW_PASSWORD }}
+          BW_CLIENTID: ${{ secrets.BW_CLIENTID }}
+          BW_CLIENTSECRET: ${{ secrets.BW_CLIENTSECRET }}
           OP_REF: ${{ vars.OP_REF_CD_LS2087 }}
           ANSIBLE_HOST_KEY_CHECKING: "False"
         run: |
           eval "$(ssh-agent -s)"
           trap 'ssh-agent -k' EXIT
-          op read "$OP_REF" </dev/null | ssh-add -
+          vw read "$OP_REF" | ssh-add -
           JAR=$(find build/libs -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' | head -1)
           test -n "$JAR" || { echo "no jar built"; exit 1; }
           echo "deploying $JAR"

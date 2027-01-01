@@ -26,7 +26,8 @@
     "FarmlandTrampleMixin",
     "FireBurnMixin",
     "ThrownEggHatchMixin",
-    "ThrownXpBottleMixin"
+    "ThrownXpBottleMixin",
+    "PlayerLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

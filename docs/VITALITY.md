@@ -11,6 +11,7 @@ Your XP level is your survivability. Every system below reads it live.
 | Breath | Oxygen bonus per level | level 500 ≈ 2h underwater |
 | Lethal save | A killing blow costs levels instead of your life | `ceil(damage × 0.5)` levels, min 1 — you survive at ~1 heart. Not against the void or `/kill` |
 | Soul retention | Death keeps part of your levels | `30% + 5%/milestone`, cap 80% — level 1000 keeps 650. With `keep_inventory` on you keep them all |
+| XP bottling | Bank XP in a bottle at an enchanting table | right-click with a glass bottle: 12 points into a plain bottle. Sneak + right-click: everything you hold into one Charged Bottle, up to 30,970 points (level 100 from nothing); throw it to get it all back |
 
 **The loop**: XP is simultaneously your health pool, your armor, your death insurance, and the
 currency for [respawn choices](DEATH-AND-GRAVES.md) — so the deep-wilds XP goldmine

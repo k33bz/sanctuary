@@ -274,6 +274,12 @@ public class SanctuaryConfig {
     public boolean dragonDropsEnabled = true;      // ender dragon drops a dragon egg + elytra each kill
     public boolean batMembranesEnabled = true;     // bats drop a phantom membrane (0-1)
     public boolean xpBottlingEnabled = true;       // right-click enchant table w/ glass bottle -> bottle 12 XP
+    // Charged bottles: SNEAK + right-click the table to pour everything held into one bottle (a glass
+    // bottle becomes a charged bottle, a charged one is topped up). Thrown, it gives back exactly what
+    // it holds. The cap is in XP points: 30970 is level 0 to level 100. Needs xpBottlingEnabled; bottles
+    // that already exist keep paying out when this is switched off.
+    public boolean xpBottleChargeEnabled = true;
+    public int xpBottleMaxPoints = 30970;
     // The lava-cauldron temper (Raw Wild Membrane -> Wild Membrane) empties the lava cauldron back
     // to a plain cauldron, consuming the lava. Set false to keep the lava (temper is then free).
     public boolean beaconLavaConsumed = true;

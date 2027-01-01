@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RiftRulesTest {
@@ -116,6 +117,82 @@ class RiftRulesTest {
         assertEquals(1, s.rifts.size());
         assertEquals(2, s.resetEpoch);
         assertTrue(s.closed.isEmpty());
+    }
+
+    @Test
+    void theCountdownRunsToTheEvacuationNotToTheWarning() {
+        long interval = 12_096_000L;
+        long day = 24L * 3600 * 20;
+        assertEquals(-1L, RiftRules.ticksUntilScheduledReset(false, 0L, interval, 300, 100L), "reset off");
+        assertEquals(-1L, RiftRules.ticksUntilScheduledReset(true, -1L, interval, 300, 100L), "never anchored");
+        assertEquals(interval + 6000L, RiftRules.ticksUntilScheduledReset(true, 0L, interval, 300, 0L),
+                "a full interval, then the 5 minute warning");
+        assertEquals(day + 6000L, RiftRules.ticksUntilScheduledReset(true, 1000L, interval, 300,
+                1000L + interval - day));
+        assertEquals(interval, RiftRules.ticksUntilScheduledReset(true, 0L, interval, 0, 0L), "no warning");
+        assertEquals(1L, RiftRules.ticksUntilScheduledReset(true, 0L, interval, 300, interval + 999_999L),
+                "overdue is never 0: that reads as a reset under way");
+    }
+
+    @Test
+    void theCountdownSaysHowLongIsLeftAndNothingWhenNoResetIsScheduled() {
+        long sec = 20L;
+        long min = 60 * sec;
+        long hour = 60 * min;
+        long day = 24 * hour;
+        assertNull(RiftRules.countdownText(-1L), "no reset scheduled: no display");
+        assertEquals("Being remade now", RiftRules.countdownText(0L));
+        assertEquals("Resets in 1s", RiftRules.countdownText(1L), "rounded up while time is left");
+        assertEquals("Resets in 59s", RiftRules.countdownText(59 * sec));
+        assertEquals("Resets in 1m 0s", RiftRules.countdownText(min));
+        assertEquals("Resets in 4m 59s", RiftRules.countdownText(5 * min - sec));
+        assertEquals("Resets in 5m", RiftRules.countdownText(5 * min));
+        assertEquals("Resets in 59m", RiftRules.countdownText(hour - sec));
+        assertEquals("Resets in ~1h 0m", RiftRules.countdownText(hour));
+        assertEquals("Resets in ~23h 59m", RiftRules.countdownText(day - min));
+        assertEquals("Resets in ~1d 0h", RiftRules.countdownText(day));
+        assertEquals("Resets in ~7d 0h", RiftRules.countdownText(12_096_000L + 6000L), "a fresh week");
+        assertEquals("Resets in ~6d 23h", RiftRules.countdownText(12_096_000L - min));
+    }
+
+    @Test
+    void theCountdownTurnsYellowInTheLastHourAndRedInTheLastFiveMinutes() {
+        assertEquals("green", RiftRules.countdownColor(3600L * 20));
+        assertEquals("yellow", RiftRules.countdownColor(3600L * 20 - 20));
+        assertEquals("yellow", RiftRules.countdownColor(300L * 20));
+        assertEquals("red", RiftRules.countdownColor(300L * 20 - 20));
+        assertEquals("red", RiftRules.countdownColor(0L), "a reset under way");
+    }
+
+    @Test
+    void theCountdownFloatsOverTheMiddleOfTheOpeningJustAboveTheFrame() {
+        // The return portal RiftPortals builds: opening 2 wide (x 10..11), 3 tall (y 65..67), at z 7;
+        // the frame's top row is y 68, so its upper face is y 69.
+        RiftStore.Rift r = rift(RIFT, 10);
+        r.y = 65;
+        r.z = 7;
+        r.portal = true;
+        r.h = 3;
+        r.membrane = new int[]{10, 65, 7, 10, 66, 7, 10, 67, 7, 11, 65, 7, 11, 66, 7, 11, 67, 7};
+        double[] at = RiftRules.countdownPos(r);
+        assertEquals(11.0, at[0], 1e-9, "between the two columns");
+        assertEquals(69.3, at[1], 1e-9, "just over the frame");
+        assertEquals(7.5, at[2], 1e-9);
+
+        r.membrane = null; // a record from before the opening was stored
+        at = RiftRules.countdownPos(r);
+        assertEquals(10.5, at[0], 1e-9);
+        assertEquals(69.3, at[1], 1e-9, "the same height from the rift's own block and height");
+        assertEquals(7.5, at[2], 1e-9);
+    }
+
+    @Test
+    void aStoreFromBeforeTheCountdownLoadsWithNoStaleDisplays() {
+        RiftStore s = new Gson().fromJson("{\"rifts\":[],\"lastResetTick\":7}", RiftStore.class);
+        assertTrue(s.staleCountdowns.isEmpty());
+        s.staleCountdowns.add(new double[]{11.0, 69.3, 7.5});
+        RiftStore back = new Gson().fromJson(new Gson().toJson(s), RiftStore.class);
+        assertEquals(69.3, back.staleCountdowns.get(0)[1], 1e-9, "a pending take-down survives a restart");
     }
 
     private static RiftStore.Rift rift(String dim, int x) {

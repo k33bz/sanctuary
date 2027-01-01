@@ -274,4 +274,23 @@ class SurvivalLogicTest {
             }
         }
     }
+
+    @Test
+    void reachingAMilestoneLeavesNothingToHealSoTheLevelHolds() {
+        // Full health at level 9, then exactly level 10: an empty heart would cost 4 XP and undo the level.
+        float health = 20.0f;
+        double before = SurvivalLogic.bonusHealth(9, MILES, 2.0);
+        double now = SurvivalLogic.bonusHealth(10, MILES, 2.0);
+        health += SurvivalLogic.newHeartHealth(before, now);
+        float missing = (float) (20.0 + now) - health;
+        assertEquals(0, SurvivalLogic.regenXpCost(missing, 2.0f));
+    }
+
+    @Test
+    void onlyNewHeartsComeFilled() {
+        assertEquals(2.0f, SurvivalLogic.newHeartHealth(0.0, 2.0), 1e-6f);
+        assertEquals(4.0f, SurvivalLogic.newHeartHealth(2.0, 6.0), 1e-6f); // two milestones at once
+        assertEquals(0.0f, SurvivalLogic.newHeartHealth(2.0, 2.0), 1e-6f); // no change heals nothing
+        assertEquals(0.0f, SurvivalLogic.newHeartHealth(4.0, 2.0), 1e-6f); // a lost milestone
+    }
 }

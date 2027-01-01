@@ -33,7 +33,14 @@ public final class LevelAttributes {
         int[] milestones = cfg.milestonesArray();
 
         double healthBonus = cfg.heartsEnabled ? SurvivalLogic.bonusHealth(level, milestones, cfg.hpPerMilestone) : 0.0;
+        double healthBonusBefore = modifierAmount(player, Attributes.MAX_HEALTH, HEALTH_ID);
         setModifier(player, Attributes.MAX_HEALTH, HEALTH_ID, cfg.heartsEnabled, healthBonus, true);
+        // A new heart arrives filled. Left empty, regen charges XP for it at once, which takes a player who
+        // has only just reached the milestone back below it.
+        float gained = SurvivalLogic.newHeartHealth(healthBonusBefore, healthBonus);
+        if (gained > 0.0f) {
+            player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + gained));
+        }
 
         double armor = cfg.armorEnabled ? SurvivalLogic.armorForLevel(level, cfg.armorPerLevel, cfg.armorMax) : 0.0;
         setModifier(player, Attributes.ARMOR, ARMOR_ID, cfg.armorEnabled, armor, false);
@@ -95,6 +102,13 @@ public final class LevelAttributes {
         if (current != null && current.isInfiniteDuration()) {
             player.removeEffect(MobEffects.ABSORPTION);
         }
+    }
+
+    /** What our modifier adds right now; 0 when it is not there. */
+    private static double modifierAmount(ServerPlayer player, Holder<Attribute> attribute, Identifier id) {
+        AttributeInstance inst = player.getAttribute(attribute);
+        AttributeModifier modifier = inst == null ? null : inst.getModifier(id);
+        return modifier == null ? 0.0 : modifier.amount();
     }
 
     private static void setModifier(ServerPlayer player, Holder<Attribute> attribute, Identifier id,

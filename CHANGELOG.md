@@ -22,6 +22,14 @@ Loom 1.20 on Gradle 9.9.4.
   gathering-world chunk generation, heal report, no mixin/tick/entrypoint errors). Flan has no 26.4.1
   build, so that integration was not exercised.
 
+## 0.8.20.1
+
+**A milestone heart arrives filled.** Reaching level 10, 25, 50 and so on raises maximum health by one heart.
+That heart came empty, so regen healed it within a second and charged 4 XP. Anyone who had crossed the
+milestone by less than that, mining coal for instance, fell back a level, lost the heart and started over,
+which looked like a level cap at 9. The bonus health is now granted together with the heart, at no XP cost.
+Healing real damage costs what it did, and can still take a player back below a milestone.
+
 ## 0.8.20.0
 
 **Gathering-world portals show when the world resets.** Vanilla clients.

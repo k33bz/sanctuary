@@ -171,4 +171,53 @@ class SanctuaryConfigTest {
         }
         assertEquals(1, SanctuaryConfig.parse("{\"achievementFrameRewards\": null}").achievementFrameRewards.task.size());
     }
+
+    /** What a server's file held before the bottling letter: its own copy of the five first letters. */
+    private static String fileFromBeforeTheBottlingLetter() {
+        StringBuilder b = new StringBuilder("{\"armorMax\": 7.0, \"guideMail\": [");
+        for (String id : GuideMailLogic.ORIGINAL_DEFAULT_IDS) {
+            b.append(b.charAt(b.length() - 1) == '[' ? "" : ",")
+                    .append("{\"id\":\"").append(id).append("\",\"trigger\":\"join\",\"title\":\"Mine: ")
+                    .append(id).append("\",\"pages\":[\"my own words\"]}");
+        }
+        return b.append("]}").toString();
+    }
+
+    private static List<String> letterIds(SanctuaryConfig cfg) {
+        return cfg.guideMail.stream().map(l -> l.id).toList();
+    }
+
+    @Test
+    void aFileFromBeforeTheBottlingLetterGainsItOnceAndKeepsItsOwnLetters() throws Exception {
+        Path f = dir.resolve("sanctuary.json");
+        Files.writeString(f, fileFromBeforeTheBottlingLetter());
+
+        SanctuaryConfig cfg = SanctuaryConfig.read(f);
+        assertEquals(List.of("welcome", "claims", "waystones", "rift", "graves", "xp_bottling"), letterIds(cfg));
+        assertEquals("Mine: welcome", cfg.guideMail.get(0).title, "the admin's own text is untouched");
+        assertEquals("level:10 & crafted:minecraft:brewing_stand", cfg.guideMail.get(5).trigger);
+        assertTrue(cfg.guideMail.get(5).sendIfAlreadyTrue);
+        assertFalse(cfg.guideMail.get(0).sendIfAlreadyTrue, "a letter written before the flag keeps the old rule");
+        assertEquals(7.0, cfg.armorMax);
+        assertTrue(Files.readString(f).contains("Bottling Your XP"), "written back, so the admin can edit it");
+
+        assertEquals(6, SanctuaryConfig.read(f).guideMail.size(), "a second boot adds nothing");
+    }
+
+    @Test
+    void aBottlingLetterTheAdminDeletedStaysDeleted() throws Exception {
+        Path f = dir.resolve("sanctuary.json");
+        Files.writeString(f, fileFromBeforeTheBottlingLetter());
+        SanctuaryConfig cfg = SanctuaryConfig.read(f);
+        cfg.guideMail.removeIf(l -> l.id.equals("xp_bottling"));
+        cfg.save(f);
+        assertFalse(letterIds(SanctuaryConfig.read(f)).contains("xp_bottling"));
+    }
+
+    @Test
+    void aNewServerGetsTheBottlingLetterOnce() throws Exception {
+        Path f = dir.resolve("sanctuary.json");
+        assertEquals(1, letterIds(SanctuaryConfig.read(f)).stream().filter("xp_bottling"::equals).count());
+        assertEquals(1, letterIds(SanctuaryConfig.read(f)).stream().filter("xp_bottling"::equals).count());
+    }
 }

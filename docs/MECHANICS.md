@@ -495,7 +495,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `shieldEnabled` / `shieldMaxFraction` / `shieldRegenCooldown{Base,PerMilestone,Min}` | true / 2.0 / 10 / 1 / 1 | §7 |
 | `breathEnabled` / `oxygenPerLevel` / `oxygenMax` | true / 1.0 / 1000 | §7 |
 | `lethalSaveEnabled` / `lethalSaveLevelsPerDamage` / `lethalSaveMinLevels` / `lethalSaveReviveHealth` | true / 0.5 / 1 / 2.0 | §7 |
-| `xpBottlingEnabled` / `xpBottleChargeEnabled` / `xpBottleMaxPoints` | true / true / 30970 | §7.2 — the cap is in XP points |
+| `xpBottlingEnabled` / `xpBottleChargeEnabled` / `xpBottleMaxPoints` | true / true / 30970 | §7.2 — the cap is in XP points. Players are told how by the `xp_bottling` guide letter (SERVER-GUIDE) |
 | `achievementMinPlayMinutes` | 30 | minutes played before achievement rewards are mailed; earlier ones wait (0 = at once) |
 | `achievementFrameRewards.{task,goal,challenge}` | 2 emeralds / 1 diamond / 3 diamonds | mailed for every advancement announced in chat, by its frame; an empty list pays nothing — [achievements](SERVER-GUIDE.md#achievements-and-rewards-rewards-need-postbox-016) |
 | `achievementRewards` | 9 entries | rewards for single advancements, paid instead of the frame's |

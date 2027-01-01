@@ -23,7 +23,8 @@ import java.util.Map;
 /**
  * Guide mail: letters posted to a player through the Postbox mod. A welcome letter (rules + how the
  * world works) on join, and one-off tip letters the first time a player does something: crafts the
- * claim tool, touches a waystone, crosses a rift, dies. The letters and their triggers are config
+ * claim tool, touches a waystone, crosses a rift, dies, or reaches level 10 and crafts a brewing stand
+ * (how to bottle XP). The letters and their triggers are config
  * ({@code guideMail}); what each player has already had is kept in {@code config/sanctuary_guidemail.json}.
  *
  * <p>Delivery uses Postbox's drop-folder ({@code config/postbox_outbox/}, one JSON request per letter),
@@ -31,15 +32,24 @@ import java.util.Map;
  *
  * <p>Stat and dimension triggers that are ALREADY true when a player is first seen are recorded
  * without sending: a veteran does not get a tip for something they did months ago. The welcome letter
- * has no such rule, so existing players receive it on their next join.
+ * has no such rule, so existing players receive it on their next join. Neither has a letter marked
+ * {@code sendIfAlreadyTrue}.
+ *
+ * <p>A {@code level:} condition is a milestone. The level a player has stood at is remembered in the
+ * same file ({@code reached}), so falling back below it does not undo it. It is recorded when the level
+ * is reached ({@link #onLevel}, from {@code PlayerLevelMixin}), not by the sweep, which would miss a
+ * level that is spent again within seconds.
  */
 public final class GuideMail {
     private GuideMail() {
     }
 
-    /** Persisted record: player uuid -> letter ids already handled. Public field for Gson. */
+    /** Persisted record. Public fields for Gson. */
     public static final class Sent {
+        /** Player uuid -> letter ids already handled. */
         public Map<String, List<String>> players = new HashMap<>();
+        /** Player uuid -> level milestones stood at ({@code level:10}), kept when the player falls back. */
+        public Map<String, List<String>> reached = new HashMap<>();
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -77,6 +87,9 @@ public final class GuideMail {
             if (state.players == null) {
                 state.players = new HashMap<>();
             }
+            if (state.reached == null) {
+                state.reached = new HashMap<>();
+            }
         }
         return state;
     }
@@ -112,14 +125,21 @@ public final class GuideMail {
             if (!GuideMailLogic.usable(letter) || done.contains(letter.id)) {
                 continue;
             }
-            GuideMailLogic.Trigger t = GuideMailLogic.parse(letter.trigger);
-            if (t.kind() == GuideMailLogic.Kind.JOIN) {
-                done.add(letter.id);
-                save();
-                post(cfg, player, letter);
-            } else if (t.polled() && holds(player, t)) {
-                done.add(letter.id); // already true before we ever looked: known, no tip
-                dirty = true;
+            List<GuideMailLogic.Trigger> parts = GuideMailLogic.parseAll(letter.trigger);
+            dirty |= latch(player, parts);
+            switch (GuideMailLogic.atJoin(letter, parts, () -> holds(player, parts))) {
+                case SEND -> {
+                    done.add(letter.id);
+                    save();
+                    dirty = false;
+                    post(cfg, player, letter);
+                }
+                case RECORD -> {
+                    done.add(letter.id); // already true before we ever looked: known, no tip
+                    dirty = true;
+                }
+                default -> {
+                }
             }
         }
         if (dirty) {
@@ -127,7 +147,7 @@ public final class GuideMail {
         }
     }
 
-    /** Slow sweep over online players for stat and dimension triggers. */
+    /** Slow sweep over online players for stat, dimension and level triggers. */
     public static void tick(MinecraftServer server) {
         if (++tick % POLL_TICKS != 0) {
             return;
@@ -141,17 +161,47 @@ public final class GuideMail {
                 continue;
             }
             List<String> done = doneFor(player);
+            boolean dirty = false;
             for (GuideMailLogic.Letter letter : cfg.guideMail) {
                 if (!GuideMailLogic.usable(letter) || done.contains(letter.id)) {
                     continue;
                 }
-                GuideMailLogic.Trigger t = GuideMailLogic.parse(letter.trigger);
-                if (t.polled() && holds(player, t)) {
+                List<GuideMailLogic.Trigger> parts = GuideMailLogic.parseAll(letter.trigger);
+                if (!GuideMailLogic.polled(parts)) {
+                    continue;
+                }
+                dirty |= latch(player, parts);
+                if (holds(player, parts)) {
                     done.add(letter.id);
                     save();
+                    dirty = false;
                     post(cfg, player, letter);
                 }
             }
+            if (dirty) {
+                save();
+            }
+        }
+    }
+
+    /**
+     * Level hook: the player's level has just changed. Remembers a milestone that a letter they have
+     * not had is waiting for; the sweep mails the letter once its other conditions are true too.
+     */
+    public static void onLevel(ServerPlayer player) {
+        SanctuaryConfig cfg = Sanctuary.CONFIG;
+        if (!active(cfg, player)) {
+            return;
+        }
+        List<String> done = doneFor(player);
+        boolean dirty = false;
+        for (GuideMailLogic.Letter letter : cfg.guideMail) {
+            if (GuideMailLogic.usable(letter) && !done.contains(letter.id)) {
+                dirty |= latch(player, GuideMailLogic.parseAll(letter.trigger));
+            }
+        }
+        if (dirty) {
+            save();
         }
     }
 
@@ -167,7 +217,7 @@ public final class GuideMail {
             if (!GuideMailLogic.usable(letter)) {
                 continue;
             }
-            GuideMailLogic.Trigger t = GuideMailLogic.parse(letter.trigger);
+            GuideMailLogic.Trigger t = GuideMailLogic.parseAll(letter.trigger).get(0);
             if (t.kind() != GuideMailLogic.Kind.BLOCK) {
                 continue;
             }
@@ -187,8 +237,29 @@ public final class GuideMail {
         return state().players.computeIfAbsent(player.getUUID().toString(), k -> new ArrayList<>());
     }
 
-    /** Whether a polled trigger is true for the player right now. Unknown ids are simply false. */
-    private static boolean holds(ServerPlayer player, GuideMailLogic.Trigger t) {
+    /** The level milestones remembered for the player. Never creates an entry. */
+    private static List<String> reached(ServerPlayer player) {
+        List<String> r = state().reached.get(player.getUUID().toString());
+        return r == null ? List.of() : r;
+    }
+
+    /** Remember any level milestone in {@code parts} the player stands at. True when one was new. */
+    private static boolean latch(ServerPlayer player, List<GuideMailLogic.Trigger> parts) {
+        List<String> now = GuideMailLogic.newlyReached(parts, player.experienceLevel, reached(player));
+        if (now.isEmpty()) {
+            return false;
+        }
+        state().reached.computeIfAbsent(player.getUUID().toString(), k -> new ArrayList<>()).addAll(now);
+        return true;
+    }
+
+    /** Whether every condition of a trigger is true for the player. */
+    private static boolean holds(ServerPlayer player, List<GuideMailLogic.Trigger> parts) {
+        return GuideMailLogic.holds(parts, player.experienceLevel, reached(player), t -> fact(player, t));
+    }
+
+    /** Whether a stat or dimension condition is true for the player right now. Unknown ids are simply false. */
+    private static boolean fact(ServerPlayer player, GuideMailLogic.Trigger t) {
         try {
             Identifier id = Identifier.tryParse(t.arg());
             if (id == null) {

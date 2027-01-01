@@ -43,6 +43,28 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.20.0
+
+**Gathering-world portals show when the world resets.** Vanilla clients.
+
+With the reset on (`riftReset`), each portal inside the gathering world carries a floating countdown over
+its frame: `Resets in ~6d 4h`. It is green, turns yellow in the last hour and red in the last five minutes,
+where it counts the seconds, and reads `Being remade now` while a reset runs. It counts to the moment
+players are moved out, so it keeps running through the warning. The overworld ends show nothing, and with
+the reset off (the default) nothing is shown anywhere.
+
+- **Above an hour it is an estimate, hence the `~`.** The schedule counts game ticks, not the clock: a week
+  is 12,096,000 ticks, and lag or downtime stretches it.
+- **Portals that already stand get theirs when a player next comes near.** Nothing is migrated and nothing
+  is stored per rift. The display is a `text_display` tagged `sanctuary_rift_countdown`; one that is killed
+  by hand is back within a second.
+- **A removed rift loses its countdown.** The gathering-world end is rarely loaded when an op runs
+  `/sanctuaryrift remove` at the overworld end, and an unloaded display cannot be killed. The spot is kept
+  in `sanctuary_rifts.json` (`staleCountdowns`) and the display is taken down when its chunk next loads.
+- **Off switch:** `/sanctuary toggle riftResetCountdown`. The displays go as players pass them.
+
+New setting: `riftResetCountdown` (true).
+
 ## 0.8.19.0
 
 **Every achievement mails a reward.** Vanilla clients. Needs Postbox 0.1.6 or newer; 0.2.0 is recommended.

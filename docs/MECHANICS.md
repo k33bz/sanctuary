@@ -390,6 +390,24 @@ Only applies in scaling dimensions.
 (The shield's saw-tooth is intentional: passing a milestone banks a permanent heart but resets
 shield progress against the next, bigger milestone.)
 
+### 7.2 Bottling XP
+
+At an enchanting table, with the bottle in the main hand:
+
+| Gesture | Held | Result |
+|---------|------|--------|
+| right-click | glass bottle | 12 points become one plain Bottle o' Enchanting (thrown: vanilla's 3-11) |
+| sneak + right-click | glass bottle | `min(held, cap)` points become one Charged Bottle (needs 12 points held) |
+| sneak + right-click | Charged Bottle | `min(held, cap − stored)` points are added |
+
+`cap` is `xpBottleMaxPoints`, default 30,970: the points from level 0 to level 100. Points for a level
+follow vanilla's curve: `L² + 6L` up to level 16, `2.5L² − 40.5L + 360` up to 31, `4.5L² − 162.5L + 2220`
+above. A thrown Charged Bottle leaves exactly `stored` points as orbs, so Mending repairs first, as with
+any orb. It does not stack and is refused by the Sanctuary Crystal recipe.
+
+Worked example: at level 30 (1,395 points) a sneak-use makes a bottle of 1,395 and leaves level 0. At
+level 120 (47,520 points) the bottle takes 30,970 and the player keeps 16,550, which is level 77.
+
 ---
 
 ## 8. Equipment, armor & enchantments
@@ -477,6 +495,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `shieldEnabled` / `shieldMaxFraction` / `shieldRegenCooldown{Base,PerMilestone,Min}` | true / 2.0 / 10 / 1 / 1 | §7 |
 | `breathEnabled` / `oxygenPerLevel` / `oxygenMax` | true / 1.0 / 1000 | §7 |
 | `lethalSaveEnabled` / `lethalSaveLevelsPerDamage` / `lethalSaveMinLevels` / `lethalSaveReviveHealth` | true / 0.5 / 1 / 2.0 | §7 |
+| `xpBottlingEnabled` / `xpBottleChargeEnabled` / `xpBottleMaxPoints` | true / true / 30970 | §7.2 — the cap is in XP points |
 | `achievementMinPlayMinutes` | 30 | minutes played before achievement rewards are mailed; earlier ones wait (0 = at once) |
 | `achievementFrameRewards.{task,goal,challenge}` | 2 emeralds / 1 diamond / 3 diamonds | mailed for every advancement announced in chat, by its frame; an empty list pays nothing — [achievements](SERVER-GUIDE.md#achievements-and-rewards-rewards-need-postbox-016) |
 | `achievementRewards` | 9 entries | rewards for single advancements, paid instead of the frame's |

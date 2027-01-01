@@ -6,6 +6,7 @@ import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
+import com.k33bz.sanctuary.XpBottles;
 
 /**
  * The final link of the crafted-sanctuary chain: a shapeless SPECIAL recipe filling the whole 3x3
@@ -14,7 +15,7 @@ import net.minecraft.world.level.Level;
  * <ul>
  *   <li>1 (tempered) {@link WildMembrane} (component-matched)</li>
  *   <li>1 Conduit, 1 Dragon Egg</li>
- *   <li>3 Bottle o' Enchanting ({@link Items#EXPERIENCE_BOTTLE})</li>
+ *   <li>3 Bottle o' Enchanting ({@link Items#EXPERIENCE_BOTTLE}) — plain ones; a charged bottle is refused</li>
  *   <li>1 Ominous Bottle ({@link Items#OMINOUS_BOTTLE}) — any bad-omen amplifier accepted</li>
  *   <li>1 Rabbit's Foot ({@link Items#RABBIT_FOOT}), 1 Poisonous Potato ({@link Items#POISONOUS_POTATO})</li>
  * </ul>
@@ -56,6 +57,9 @@ public final class SanctuaryCrystalRecipe extends CustomRecipe {
             } else if (stack.is(Items.DRAGON_EGG)) {
                 egg++;
             } else if (stack.is(Items.EXPERIENCE_BOTTLE)) {
+                if (XpBottles.isCharged(stack)) {
+                    return false; // a charged bottle is someone's banked XP, not a reagent
+                }
                 xpBottles++;
             } else if (stack.is(Items.OMINOUS_BOTTLE)) {
                 ominous++; // any bad-omen amplifier level accepted

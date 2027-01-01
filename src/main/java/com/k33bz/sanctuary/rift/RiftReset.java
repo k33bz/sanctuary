@@ -102,6 +102,27 @@ public final class RiftReset {
         return RiftRules.travelLocked(state != State.IDLE, state == State.WARN, dryRun, leaving);
     }
 
+    /**
+     * Ticks until players are moved out for the next reset, for the countdown over the portals:
+     * {@code -1} = none is scheduled, {@code 0} = one is under way. A dry run changes nothing, so the
+     * schedule is what counts while one runs.
+     */
+    static long ticksUntilReset(MinecraftServer server) {
+        SanctuaryConfig cfg = Sanctuary.CONFIG;
+        if (cfg == null) {
+            return -1L;
+        }
+        long now = server.overworld().getGameTime();
+        if (state == State.WARN) {
+            return Math.max(1L, startTick + warnTicks - now);
+        }
+        if (state != State.IDLE && !dryRun) {
+            return 0L;
+        }
+        return RiftRules.ticksUntilScheduledReset(cfg.riftResetEnabled, RiftStore.get().lastResetTick,
+                cfg.riftResetIntervalTicks, cfg.riftResetWarnSeconds, now);
+    }
+
     // ---- command entry points (gamemaster-gated in SanctuaryCommands) ----
 
     public static boolean requestManual(boolean dry) {

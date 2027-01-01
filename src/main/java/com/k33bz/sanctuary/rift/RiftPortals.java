@@ -191,6 +191,10 @@ public final class RiftPortals {
         for (RiftStore.Rift r : gone) {
             if (r.dim.equals("minecraft:overworld")) {
                 store.closed.add(new int[]{r.x, r.y, r.z});
+            } else if (r.portal && r.dim.equals(Sanctuary.CONFIG.riftDimension)) {
+                // The far end is rarely loaded when an op closes a rift from the overworld, and an
+                // unloaded display cannot be killed: Rifts takes it down when somebody next comes near.
+                store.staleCountdowns.add(RiftRules.countdownPos(r));
             }
         }
         store.save();

@@ -149,9 +149,10 @@ SQLite-convertible), spawn-source tags on every mob, `config/sanctuary_deaths.js
 
 With the [Postbox](https://github.com/k33bz/postbox) mod installed, Sanctuary mails each player a welcome
 letter (rules + how the world works) on join and a one-off tip letter the first time they craft a golden
-hoe, use a waystone, enter the gathering world, or die. Edit the text under `guideMail` in
+hoe, use a waystone, enter the gathering world or die, and one on how to bottle XP and make a Charged
+Bottle once they have reached level 10 and crafted a brewing stand. Edit the text under `guideMail` in
 `config/sanctuary.json`; each entry is `id`, `trigger`, `title`, `pages` (keep a page under about 200
-characters).
+characters) and `sendIfAlreadyTrue`.
 
 | Trigger | Fires when |
 |---|---|
@@ -159,10 +160,30 @@ characters).
 | `crafted:<item>` / `used:<item>` | the vanilla statistic for that item becomes non-zero |
 | `custom:<stat>` | a vanilla custom statistic becomes non-zero (`minecraft:deaths`) |
 | `dimension:<id>` | the player is in that dimension |
+| `level:<n>` | the player has reached XP level `n`. A milestone: recorded the moment it is reached, and it stays reached however far they fall back (`reached` in `sanctuary_guidemail.json`) |
 | `block:<id>` | the player right-clicks that block (`sswaystones:*` matches a whole mod) |
+
+**Two or more conditions.** Join them with `&` and the letter waits until all are true, in any order:
+`level:10 & crafted:minecraft:brewing_stand`. Only the statistic, dimension and level triggers can be
+joined; a letter whose trigger joins `join` or `block:` to anything is ignored.
+
+**Players who already qualify.** A statistic, dimension or level trigger that is already true the first
+time a player is seen is recorded without mailing, so a veteran gets no tip for something done months
+ago. Set `sendIfAlreadyTrue: true` on a letter about something new and they are mailed too.
+
+A level reached before 0.8.22.0, or while guide mail was off, is not known: the player qualifies the
+next time they are at that level.
 
 `guideMailFrom` sets the sender name, `guideMailSkipNames` excludes bots by name pattern, and
 `guideMailEnabled: false` switches it off. To re-send a letter to everyone, give it a new `id`.
+
+**Letters added by an update.** The file keeps its own copy of the letters, so a default letter that a
+newer version ships is added to your `guideMail` once, at the first boot or `/sanctuary reload` on that
+version. `guideMailDefaultsOffered` lists the defaults your file has been offered; leave it alone. Your
+own letters and edits are never replaced, a letter you delete is not added again, and an empty
+`guideMail` stays empty. The bottling letter (`xp_bottling`, 0.8.22.0) describes the default settings:
+edit it if you change `xpBottleMaxPoints`, and delete it if you turn `xpBottlingEnabled` or
+`xpBottleChargeEnabled` off.
 
 ## Achievements and rewards (rewards need Postbox 0.1.6+)
 

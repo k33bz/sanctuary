@@ -43,6 +43,39 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.21.0
+
+**A Bottle o' Enchanting can hold up to 100 levels.** Vanilla clients.
+
+Sneak and right-click an enchanting table with a glass bottle and everything you hold goes into one
+**Charged Bottle o' Enchanting**. Do it again with that bottle in hand to top it up. Throw it and it gives
+back exactly what it holds. Without sneaking nothing changes: a glass bottle still becomes a plain bottle
+for 12 points. (Sneaking used to do the same as not sneaking.)
+
+- **The cap is in XP points, not levels.** `xpBottleMaxPoints` defaults to 30,970, the cost of levels 0 to
+  100. A level costs more the higher it is, so "100 levels" taken from level 400 would be a far larger
+  number; points mean the same for everyone. The tooltip shows the points and the level they buy from
+  nothing.
+- **It pays out as ordinary orbs**, from a hand or from a dispenser, so Mending repairs first and whoever
+  stands there collects. A full bottle is about 16 orbs.
+- **A charged bottle is a bank that death does not tax.** Soul retention keeps a share of the levels a
+  player dies with; XP in a bottle in an ender chest is untouched. `xpBottleChargeEnabled=false` switches
+  charging off, and bottles that already exist keep paying out.
+- **Charged bottles do not stack, and the Sanctuary Crystal recipe refuses one.** It takes three plain
+  bottles and would otherwise have eaten up to 100 levels as a reagent.
+- **A sneak-use at the table cannot throw the bottle.** A vanilla client predicts a sneak-use as "the block
+  ignored it" and sends a plain use-item right behind it, which would have thrown the bottle the moment it
+  was filled. For a quarter of a second after the gesture that throw is refused and the inventory re-sent.
+- The bottle is an `experience_bottle` with a `sanctuary_xp` custom-data tag. The name and tooltip are
+  decoration, and an anvil rename changes nothing. `ThrownXpBottleMixin` swaps the amount where vanilla
+  hands its 3-11 roll to `ExperienceOrb.awardWithDirection`.
+- Verified on 26.2: 336 unit tests, 11 of them new (the point math against vanilla's curve; what goes in
+  is what is read back and paid out through a top-up, a copy and a rename; the recipe refusal). Real-server
+  test 30/30 with two new checks: a broken charged bottle leaves its stored XP as orbs, and a plain bottle
+  keeps the small roll. Breaking a bottle there also loads the mixin's target, so a missed injection fails
+  the test and not the first throw on a live server. The sneak gesture itself needs a client and was not
+  exercised.
+
 ## 0.8.20.0
 
 **Gathering-world portals show when the world resets.** Vanilla clients.

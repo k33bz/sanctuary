@@ -432,6 +432,9 @@ public class Sanctuary implements ModInitializer {
      * with a glass bottle in the main hand to convert 12 XP points into a Bottle o' Enchanting
      * (consumes one glass bottle). Config-gated; the player must really hold 12 points, which keeps it a
      * fair, non-exploitable trade (12 removed vs a thrown bottle's ~3-11). Ports with the mod.
+     *
+     * <p>Sneaking turns the same gesture into a charge: everything the player holds goes into one
+     * {@link XpBottles charged bottle} (a glass bottle makes a new one, a charged bottle is topped up).
      */
     private void registerXpBottling() {
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
@@ -446,12 +449,16 @@ public class Sanctuary implements ModInitializer {
                 return net.minecraft.world.InteractionResult.PASS;
             }
             net.minecraft.world.item.ItemStack held = sp.getItemInHand(hand);
+            if (cfg.xpBottleChargeEnabled && sp.isShiftKeyDown() && XpBottles.sneakUseTable(sp, held, cfg)) {
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            }
             if (!held.is(net.minecraft.world.item.Items.GLASS_BOTTLE)
-                    || SurvivalLogic.heldXpPoints(sp.experienceLevel, sp.experienceProgress) < 12) {
+                    || SurvivalLogic.heldXpPoints(sp.experienceLevel, sp.experienceProgress)
+                            < XpBottles.PLAIN_COST) {
                 return net.minecraft.world.InteractionResult.PASS;
             }
             held.shrink(1);
-            sp.giveExperiencePoints(-12);
+            sp.giveExperiencePoints(-XpBottles.PLAIN_COST);
             net.minecraft.world.item.ItemStack bottle =
                     new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.EXPERIENCE_BOTTLE);
             if (!sp.getInventory().add(bottle)) {
@@ -461,6 +468,8 @@ public class Sanctuary implements ModInitializer {
                     net.minecraft.sounds.SoundSource.PLAYERS, 1.0f, 1.25f);
             return net.minecraft.world.InteractionResult.SUCCESS;
         });
+        net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.register(
+                (player, level, hand) -> XpBottles.guardThrow(player, hand));
     }
 
     /**

@@ -1,11 +1,11 @@
 package com.k33bz.sanctuary.anchor;
 
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.level.block.Blocks;
+import com.k33bz.sanctuary.McBootstrap;
+import com.k33bz.sanctuary.XpBottles;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -27,17 +27,7 @@ class WildMembraneChainTest {
 
     @BeforeAll
     static void bootstrap() {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
-        // In a plain JUnit run the registry-load step that binds each item's components onto its
-        // registry holder never fires, so a fresh ItemStack throws "Components not bound yet".
-        // Drive that step ourselves: build the pending component sets against a full registry
-        // lookup and apply them (exactly what the server does after a registry reload).
-        var provider = net.minecraft.data.registries.VanillaRegistries.createLookup();
-        for (var pending : net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_INITIALIZERS
-                .build(provider)) {
-            pending.apply();
-        }
+        McBootstrap.ensure();
     }
 
     /** A 3x3 grid from a flat list (padded to 9 with empties), as vanilla crafting builds it. */
@@ -130,6 +120,14 @@ class WildMembraneChainTest {
     void crystalRecipeMatchesFullNineItemSet() {
         assertTrue(SanctuaryCrystalRecipe.matches(grid(crystalInputs())),
                 "the full 9-item set must match");
+    }
+
+    @Test
+    void crystalRecipeRejectsAChargedBottle() {
+        List<ItemStack> in = crystalInputs();
+        in.set(3, XpBottles.create(30970)); // 100 banked levels where a plain bottle belongs
+        assertFalse(SanctuaryCrystalRecipe.matches(grid(in)),
+                "a charged bottle is banked XP and must never be eaten as a reagent");
     }
 
     @Test

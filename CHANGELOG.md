@@ -43,6 +43,49 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.22.0
+
+**Players are told how to bottle XP: a new guide letter.** Needs Postbox, like all guide mail.
+
+0.8.21.0 added Charged Bottles but nothing in the game said so, and the gesture (sneak and right-click an
+enchanting table with a glass bottle) is not one a player finds by accident. A letter, **Bottling Your
+XP**, is now mailed once a player has **reached level 10 and crafted a brewing stand**: XP worth saving,
+and glass bottles to hand. Four short pages: a right-click turns 12 XP into a plain bottle; sneak and
+right-click puts all your XP into one Charged Bottle, up to 100 levels' worth; do it again with that
+bottle to add more; throw it to get the XP back, after Mending; a bottle in a chest keeps that XP safe
+through a death.
+
+- **A letter can wait for more than one thing.** A trigger may join conditions with `&` and is true when
+  all of them are, in any order: `level:10 & crafted:minecraft:brewing_stand`. Only the statistic,
+  dimension and level triggers can be joined; `join` and `block:` are moments, not conditions, and a
+  letter that joins one to anything is ignored.
+- **New trigger `level:<n>`, and it is a milestone.** Levels are spent, bottled and lost on death, so a
+  plain "is at level 10" would take the letter away from a player who enchanted before making the stand.
+  The level a player has stood at is remembered (`reached` in `config/sanctuary_guidemail.json`): level
+  10 counts once reached, however far the player falls back. It is recorded at the moment the level is
+  reached (`PlayerLevelMixin`, on `ServerPlayer.giveExperienceLevels` and `setExperienceLevels`), not by
+  the five-second sweep: on a test server a player put at exactly level 10 was back at 9 within a second,
+  because XP healing filled the heart that level 10 adds, and a once-a-second look never saw the 10.
+- **Players who already qualify are mailed too.** A statistic trigger that is already true when a player
+  is first seen is normally recorded without mailing, so a veteran gets no tip for something done months
+  ago. Bottling is new to everyone, so a letter can now set `sendIfAlreadyTrue`, and this one does: a
+  player at level 10 or more who has crafted a brewing stand gets it at their next join. A player who
+  was at level 10 only in the past is not known to have been: they get it the next time they are there.
+- **New default letters now reach a server that already has a config.** `config/sanctuary.json` keeps its
+  own copy of `guideMail`, so until now a letter added by an update existed only on servers installed
+  after it. The new key `guideMailDefaultsOffered` lists the default letters a file has been offered; a
+  default that is not listed is appended to `guideMail` once, at boot or `/sanctuary reload`, and the file
+  is written back. A file from before this version counts as offered the five first letters, so it gains
+  this one and nothing else. Letters an admin rewrote are untouched, a letter an admin deleted is never
+  added again, and an emptied `guideMail` stays empty.
+- **The text describes the defaults.** Edit the letter if `xpBottleMaxPoints` is changed; delete it if
+  bottling or charging is switched off.
+- Verified on 26.2: 353 unit tests, 17 of them new (joined triggers and what cannot be joined; the level
+  milestone through a fall-back, in both orders; who is mailed at join; a config from before the letter
+  gains it once, on disk, and never twice). A bot joined a real 26.2 server and gained levels through both hooked methods with no mixin
+  error (5 of 5 checks). There is no Postbox build for 26.2, so the letter itself was run end to end on
+  26.4.1: 26 of 26 checks there.
+
 ## 0.8.21.0
 
 **A Bottle o' Enchanting can hold up to 100 levels.** Vanilla clients.

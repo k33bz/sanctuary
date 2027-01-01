@@ -295,6 +295,7 @@ public final class RiftWorldgen {
         long old = store.seed;
         store.seed = RiftReseedPlan.chooseSeed(store.reseedRequested, old, new java.security.SecureRandom()::nextLong);
         int dropped = RiftReseedPlan.forgetWorld(store.rifts, cfg.riftDimension);
+        store.staleCountdowns.clear(); // the displays went with the folder
         store.reseedPending = false;
         store.reseedRequested = 0L;
         store.resetEpoch++; // players who logged out inside the old world are put on the new surface

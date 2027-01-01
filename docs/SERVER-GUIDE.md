@@ -120,6 +120,11 @@ gathering world are removed, because each one keeps the world loaded while its o
 run that cannot finish is retried after about 5 minutes; after three failures in a row it waits for
 the next scheduled reset, and the log says so. A dry run changes nothing and locks nothing.
 
+While the reset is on, every portal inside the gathering world shows a floating countdown to it over
+its frame (`riftResetCountdown`, on by default; `/sanctuary toggle riftResetCountdown`). The overworld
+ends show none. The schedule counts game ticks, so above an hour the time is an estimate (`~`): lag and
+downtime push the reset back.
+
 **Renaming the dimension.** `riftDimension` is the single source of truth in code, but the id also
 names the save folder and ships as a datapack file, so a rename takes three coordinated steps:
 

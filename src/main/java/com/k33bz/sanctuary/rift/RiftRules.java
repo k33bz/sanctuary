@@ -48,6 +48,80 @@ final class RiftRules {
         return Math.max(0L, now - interval + Math.min(interval, RETRY_BACKOFF_TICKS));
     }
 
+    /** Tag on the text display that floats over a gathering-world portal. */
+    static final String COUNTDOWN_TAG = "sanctuary_rift_countdown";
+
+    /**
+     * Ticks from {@code now} until a scheduled reset moves everyone out: what is left of the interval
+     * since the last one, then the warning. {@code -1} = none is scheduled. Never {@code 0}: that is
+     * how {@link #countdownText} is told that a reset is under way.
+     */
+    static long ticksUntilScheduledReset(boolean enabled, long lastReset, long interval, int warnSeconds,
+                                         long now) {
+        if (!enabled || lastReset < 0) {
+            return -1L;
+        }
+        return Math.max(1L, lastReset + interval + Math.max(0, warnSeconds) * 20L - now);
+    }
+
+    /**
+     * What floats over a gathering-world portal. Null = nothing: no reset is scheduled. The schedule
+     * counts game ticks, which fall behind the clock when the server lags or is down, so anything an
+     * hour or more away is marked as about that long; the last five minutes count in seconds.
+     */
+    static String countdownText(long ticks) {
+        if (ticks < 0) {
+            return null;
+        }
+        if (ticks == 0) {
+            return "Being remade now";
+        }
+        long s = (ticks + 19) / 20; // rounded up: it never says 0s while time is left
+        if (s < 60) {
+            return "Resets in " + s + "s";
+        }
+        long m = s / 60;
+        if (m < 5) {
+            return "Resets in " + m + "m " + (s % 60) + "s";
+        }
+        if (m < 60) {
+            return "Resets in " + m + "m";
+        }
+        long h = m / 60;
+        if (h < 24) {
+            return "Resets in ~" + h + "h " + (m % 60) + "m";
+        }
+        return "Resets in ~" + (h / 24) + "d " + (h % 24) + "h";
+    }
+
+    /** Green while there is time, yellow in the last hour, red in the last five minutes and during a reset. */
+    static String countdownColor(long ticks) {
+        long s = (ticks + 19) / 20;
+        return s < 300 ? "red" : s < 3600 ? "yellow" : "green";
+    }
+
+    /**
+     * Where the countdown of a portal rift floats: centred over its opening, just above the frame's
+     * top row. The opening is the rift's membrane cells; a record without them has its own block and
+     * height to go by.
+     */
+    static double[] countdownPos(RiftStore.Rift r) {
+        if (r.membrane == null || r.membrane.length < 3) {
+            return new double[]{r.x + 0.5, r.y + Math.max(1, r.h) + 1.3, r.z + 0.5};
+        }
+        double sumX = 0;
+        double sumZ = 0;
+        int top = Integer.MIN_VALUE;
+        int cells = 0;
+        for (int i = 0; i + 2 < r.membrane.length; i += 3) {
+            sumX += r.membrane[i];
+            top = Math.max(top, r.membrane[i + 1]);
+            sumZ += r.membrane[i + 2];
+            cells++;
+        }
+        return new double[]{sumX / cells + 0.5, top + 2.3, sumZ / cells + 0.5};
+    }
+
     /** Is this spot within {@link #CLOSED_RADIUS} of a rift an op removed ({@code x,y,z} triples)? */
     static boolean isClosed(List<int[]> closed, int x, int y, int z) {
         for (int[] c : closed) {

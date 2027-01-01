@@ -463,6 +463,9 @@ public class SanctuaryConfig {
     public int riftResetChunksPerTick = 128;         // CLEAR throttle (each chunk = 3 async region writes)
     public int riftResetRegionsPerTick = 64;         // ENUMERATE throttle (region-header reads per tick)
     public int riftResetWarnSeconds = 300;           // countdown broadcast before evacuation (0 = none)
+    // While a reset is scheduled, each gathering-world portal carries a floating countdown to it (a text
+    // display over the frame, kept by com.k33bz.sanctuary.rift.Rifts). Overworld ends never show one.
+    public boolean riftResetCountdown = true;
     public int riftResetUnloadTimeoutTicks = 1200;   // 60s to reach full unload or ABORT (world untouched)
     public int riftResetFlushTimeoutTicks = 2400;    // 120s per flush wait or ABORT
     // Snapshot-restore: when true, the weekly reset RESTORES each non-pad chunk from a pristine snapshot

@@ -53,6 +53,9 @@ public final class RiftStore {
     /** Overworld spots (x,y,z) where an op removed a rift: no portal lights near them again. To open one
      *  up again, delete its entry from the file while the server is stopped. */
     public List<int[]> closed = new ArrayList<>();
+    /** Gathering-world spots (x,y,z) whose countdown display outlived its rift: an op removed the rift
+     *  while that end was not loaded. {@link Rifts} takes each down once its chunk is. */
+    public List<double[]> staleCountdowns = new ArrayList<>();
     /** The unreadable store file could not be set aside, so nothing may be written over it. */
     private transient boolean saveBlocked;
 
@@ -140,6 +143,9 @@ public final class RiftStore {
                 }
                 if (s.closed == null) {
                     s.closed = new ArrayList<>();
+                }
+                if (s.staleCountdowns == null) {
+                    s.staleCountdowns = new ArrayList<>();
                 }
                 if (s.resetSeen == null) {
                     s.resetSeen = new java.util.HashMap<>();

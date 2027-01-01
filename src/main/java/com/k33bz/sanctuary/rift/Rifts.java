@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 import com.k33bz.sanctuary.Sanctuary;
 import com.k33bz.sanctuary.SanctuaryConfig;
@@ -47,6 +48,13 @@ public final class Rifts {
      */
     private static final Map<UUID, String> ARRIVED_ON = new HashMap<>();
 
+    /**
+     * What each gathering-world portal's countdown was last made to say, by rift id ("" = taken down),
+     * so the display is rewritten only when that changes. Empty after a restart, which costs one
+     * rewrite per portal.
+     */
+    private static final Map<String, String> COUNTDOWN_SHOWN = new HashMap<>();
+
     /** Drop per-player travel state on disconnect (wired from Sanctuary's DISCONNECT handler) so these
      *  maps don't accumulate one entry per unique UUID for the server's whole uptime. */
     public static void forget(UUID id) {
@@ -71,6 +79,8 @@ public final class Rifts {
         }
         RiftStore store = RiftStore.get();
         long now = server.overworld().getGameTime();
+        long untilReset = cfg.riftResetCountdown ? RiftReset.ticksUntilReset(server) : -1L;
+        clearStaleCountdowns(server, cfg, store);
         java.util.Set<String> shimmered = new java.util.HashSet<>(); // render each rift's particle plane once/tick
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player.isDeadOrDying()) {
@@ -99,6 +109,11 @@ public final class Rifts {
                 double horiz = Math.sqrt(dx * dx + dz * dz);
                 if (horiz < 24.0 && shimmered.add(r.id)) {
                     shimmer(server, r); // green particle plane across a portal's opening; a puff at a point rift
+                    // Only the gathering-world end says when the ground under it goes; the overworld
+                    // end stands in a ruin of no fixed shape and nothing there is lost to a reset.
+                    if (r.portal && dim.equals(cfg.riftDimension) && player.level() instanceof ServerLevel here) {
+                        countdown(here, r, untilReset);
+                    }
                 }
                 // A ruined-portal rift triggers when you step into its opening (a taller, wider box than a
                 // point rift — you walk into the particle plane from the front rather than stand on a cell).
@@ -260,6 +275,85 @@ public final class Rifts {
                     r.dim, r.x + 0.5, r.y + (r.portal ? 1.0 : 0.4), r.z + 0.5,
                     r.portal ? Math.max(0.4, r.h * 0.35) : 0.55));
         }
+    }
+
+    // --- the countdown over a gathering-world portal ---
+
+    /**
+     * Keep the countdown to the next reset over a gathering-world portal: one text display above the
+     * frame, made when a player first comes near and rewritten only when what it says changes.
+     * {@code ticks} as from {@link RiftReset#ticksUntilReset}; with no reset scheduled a display left
+     * from when one was is taken down. Portals that were there before this existed get theirs the
+     * same way, so nothing is stored per rift.
+     */
+    private static void countdown(ServerLevel level, RiftStore.Rift r, long ticks) {
+        double[] at = RiftRules.countdownPos(r);
+        if (!entitiesReady(level, at)) {
+            return;
+        }
+        String text = RiftRules.countdownText(ticks);
+        String nbt = text == null ? ""
+                : String.format(Locale.ROOT, "{text:\"%s\",color:\"%s\"}", text, RiftRules.countdownColor(ticks));
+        String was = COUNTDOWN_SHOWN.get(r.id);
+        MinecraftServer server = level.getServer();
+        if (text == null) {
+            if (!"".equals(was)) { // once per portal: after that there is nothing to take down
+                run(server, countdownAt(r.dim, at) + " run kill " + countdownSelector(""));
+                COUNTDOWN_SHOWN.put(r.id, "");
+            }
+            return;
+        }
+        // Made with what it has to say, so a display that was killed by hand is whole again at once.
+        run(server, countdownAt(r.dim, at) + " unless entity " + countdownSelector("")
+                + " run summon minecraft:text_display ~ ~ ~ {Tags:[\"" + RiftRules.COUNTDOWN_TAG
+                + "\"],billboard:\"vertical\",see_through:0b,brightness:{sky:15,block:15},text:" + nbt + "}");
+        if (!nbt.equals(was)) {
+            run(server, countdownAt(r.dim, at) + " run data merge entity "
+                    + countdownSelector(",limit=1,sort=nearest") + " {text:" + nbt + "}");
+            COUNTDOWN_SHOWN.put(r.id, nbt);
+        }
+    }
+
+    /** Take down the countdowns of rifts an op removed, each as soon as its chunk is loaded. */
+    private static void clearStaleCountdowns(MinecraftServer server, SanctuaryConfig cfg, RiftStore store) {
+        if (store.staleCountdowns.isEmpty()) {
+            return;
+        }
+        ServerLevel level = levelOf(server, cfg.riftDimension);
+        if (level == null) {
+            return;
+        }
+        boolean any = store.staleCountdowns.removeIf(at -> {
+            if (at == null || at.length < 3) {
+                return true;
+            }
+            if (!entitiesReady(level, at)) {
+                return false;
+            }
+            run(server, countdownAt(cfg.riftDimension, at) + " run kill " + countdownSelector(""));
+            return true;
+        });
+        if (any) {
+            store.save();
+        }
+    }
+
+    /**
+     * Loaded, entities included. A display is an entity, and those load after their chunk: a look
+     * before they are in finds none, and a second display would be put on top of the stored one.
+     */
+    private static boolean entitiesReady(ServerLevel level, double[] at) {
+        BlockPos pos = BlockPos.containing(at[0], at[1], at[2]);
+        return level.isLoaded(pos) && level.areEntitiesLoaded(ChunkPos.pack(pos));
+    }
+
+    private static String countdownAt(String dim, double[] at) {
+        return String.format(Locale.ROOT, "execute in %s positioned %.2f %.2f %.2f", dim, at[0], at[1], at[2]);
+    }
+
+    /** The countdown display at the executing position; the next one is 3 blocks off at the nearest. */
+    private static String countdownSelector(String more) {
+        return "@e[type=minecraft:text_display,tag=" + RiftRules.COUNTDOWN_TAG + ",distance=..1.5" + more + "]";
     }
 
     private static void run(MinecraftServer server, String command) {

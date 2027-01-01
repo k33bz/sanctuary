@@ -10,6 +10,7 @@ What it covers:
   boot     the server reaches "Done", Sanctuary logs its init line, and no mixin fails to apply
            (mixins apply lazily, so each scenario below also forces its target classes to load)
   worldgen chunks in the gathering world (sanctuary:rssworld) generate from the namespaced copies
+  bottle   a charged Bottle o' Enchanting pays out its stored XP when it breaks; a plain one does not
   repair   System 12: a blast inside a sanctuary drops nothing and is rebuilt; a chest breaks
            as vanilla (contents drop, not rebuilt); a torch waits for its wall; an anchor set to
            OFF journals but never rebuilds; outside every sanctuary nothing changes from vanilla
@@ -305,6 +306,24 @@ def run(s, results, has_repair):
     s.send("summon minecraft:enderman 10 -60 40")            # loads the enderman mixin target
     time.sleep(5)
     check("crash fix: server survives a door-breaker Drowned in water", s.alive())
+
+    # A charged bottle pays out the XP stored on it, not vanilla's 3-11 roll. Breaking one also
+    # loads ThrownExperienceBottle, so a mixin that missed its target fails here rather than on the
+    # first bottle a player throws. 500 points leave as orbs of 307 + 149 + 37 + 7; a plain bottle
+    # can make none above 11.
+    s.send("forceload add 120 120")
+    time.sleep(1)
+    s.send('summon minecraft:experience_bottle 120.5 -57.0 120.5 {Motion:[0.0,-0.5,0.0],Item:'
+           '{id:"minecraft:experience_bottle",count:1,components:{"minecraft:custom_data":{sanctuary_xp:500}}}}')
+    orb = "execute if entity @e[type=minecraft:experience_orb,x=120,y=-60,z=120,distance=..12,nbt={Value:%ds}]"
+    check("charged bottle: breaking it pays out the stored XP",
+          s.poll(orb % 307, True, 20) and s.test(orb % 149) and s.alive())
+    s.send("kill @e[type=minecraft:experience_orb]")
+    s.send('summon minecraft:experience_bottle 120.5 -57.0 120.5 {Motion:[0.0,-0.5,0.0]}')
+    time.sleep(3)
+    check("charged bottle: a plain bottle keeps vanilla's small roll",
+          s.test("execute if entity @e[type=minecraft:experience_orb,x=120,y=-60,z=120,distance=..12]")
+          and s.test(orb % 307) is False)
 
     # 8. The gathering world actually GENERATES. It runs on ~110 namespaced copies of vanilla
     #    worldgen (scripts/check_worldgen.py); a wrong copy boots fine and only fails when a chunk

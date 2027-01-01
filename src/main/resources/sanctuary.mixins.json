@@ -25,7 +25,9 @@
     "DoorInteractGoalAccessor",
     "FarmlandTrampleMixin",
     "FireBurnMixin",
-    "ThrownEggHatchMixin"
+    "ThrownEggHatchMixin",
+    "ThrownXpBottleMixin",
+    "PlayerLevelMixin"
   ],
   "injectors": {
     "defaultRequire": 1

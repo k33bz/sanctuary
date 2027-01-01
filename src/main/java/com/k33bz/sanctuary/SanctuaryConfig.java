@@ -274,6 +274,12 @@ public class SanctuaryConfig {
     public boolean dragonDropsEnabled = true;      // ender dragon drops a dragon egg + elytra each kill
     public boolean batMembranesEnabled = true;     // bats drop a phantom membrane (0-1)
     public boolean xpBottlingEnabled = true;       // right-click enchant table w/ glass bottle -> bottle 12 XP
+    // Charged bottles: SNEAK + right-click the table to pour everything held into one bottle (a glass
+    // bottle becomes a charged bottle, a charged one is topped up). Thrown, it gives back exactly what
+    // it holds. The cap is in XP points: 30970 is level 0 to level 100. Needs xpBottlingEnabled; bottles
+    // that already exist keep paying out when this is switched off.
+    public boolean xpBottleChargeEnabled = true;
+    public int xpBottleMaxPoints = 30970;
     // The lava-cauldron temper (Raw Wild Membrane -> Wild Membrane) empties the lava cauldron back
     // to a plain cauldron, consuming the lava. Set false to keep the lava (temper is then free).
     public boolean beaconLavaConsumed = true;
@@ -368,13 +374,19 @@ public class SanctuaryConfig {
 
     // Guide mail (needs the Postbox mod; inert without it). A welcome letter on join plus one-off tip
     // letters the first time a player does something. Each entry: id, trigger (join | crafted:<item> |
-    // used:<item> | custom:<stat> | dimension:<id> | block:<id>, trailing * = prefix), title, pages.
+    // used:<item> | custom:<stat> | dimension:<id> | level:<n> | block:<id>, trailing * = prefix;
+    // conditions joined by & must all be true; a level counts once reached), title, pages, and
+    // sendIfAlreadyTrue (mail it even to a player for whom the trigger was true when first seen).
     // Players whose name matches guideMailSkipNames (trailing * = prefix) get none: bots, test accounts.
     // Record of what each player has had: config/sanctuary_guidemail.json.
     public boolean guideMailEnabled = true;
     public String guideMailFrom = "Admin";
     public List<String> guideMailSkipNames = new ArrayList<>(List.of("bf_*"));
     public List<GuideMailLogic.Letter> guideMail = GuideMailLogic.defaults();
+    // Ids of the default letters this file has been offered. A default that is not listed is added to
+    // guideMail once (and listed), so a letter from a newer version reaches a server whose file predates
+    // it. Delete or rewrite a letter freely: it is never offered twice. Leave this list alone.
+    public List<String> guideMailDefaultsOffered = new ArrayList<>(GuideMailLogic.ORIGINAL_DEFAULT_IDS);
 
     // Achievements: the mod's own advancements (data/sanctuary/advancement/achievements/) and the
     // rewards mailed for them through Postbox 0.1.6+ as a parcel. Each reward: advancement (any
@@ -775,6 +787,11 @@ public class SanctuaryConfig {
             Sanctuary.LOGGER.warn("[sanctuary] riftDimension {} is a legacy id; using {} so the"
                     + " gathering world's folder migrates", cfg.riftDimension, rift);
             cfg.riftDimension = rift;
+        }
+        int letters = GuideMailLogic.offerNewDefaults(cfg.guideMail, cfg.guideMailDefaultsOffered,
+                GuideMailLogic.defaults());
+        if (letters > 0) {
+            Sanctuary.LOGGER.info("[sanctuary] guide mail: added {} new default letter(s) to {}", letters, path);
         }
         cfg.save(path); // re-write so newly added keys appear with defaults
         return cfg;

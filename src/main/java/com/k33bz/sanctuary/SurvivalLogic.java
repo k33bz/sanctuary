@@ -58,6 +58,39 @@ public final class SurvivalLogic {
         return (long) (whole + Math.floor(Math.max(0.0f, progress) * next + 0.01));
     }
 
+    /** XP points from nothing to {@code level} with an empty bar (vanilla's curve): 30970 at level 100. */
+    public static long xpPointsForLevel(int level) {
+        return heldXpPoints(level, 0.0f);
+    }
+
+    /**
+     * Whole levels {@code points} buy a player who starts from nothing: the inverse of
+     * {@link #xpPointsForLevel}. Saturates at level 1,048,576, far past anything a bottle holds.
+     */
+    public static int levelForXpPoints(long points) {
+        int lo = 0;
+        int hi = 1 << 20;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (xpPointsForLevel(mid) <= points) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return lo;
+    }
+
+    /**
+     * XP points to pour into a bottle that holds {@code stored} and may hold {@code cap}: everything
+     * the player has, as far as there is room. Never negative, so a bottle over a lowered cap keeps
+     * what it has and takes nothing more.
+     */
+    public static int bottleDeposit(long held, int stored, int cap) {
+        long room = (long) cap - Math.max(0, stored);
+        return (int) Math.max(0L, Math.min(Math.max(0L, held), room));
+    }
+
     // --- System 5: leveling-driven survivability (armor / bonus hearts / XP shield) ---
 
     /** Number of milestones at or below the given level. {@code milestones} must be ascending. */

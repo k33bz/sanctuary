@@ -236,6 +236,37 @@ class SurvivalLogicTest {
     }
 
     @Test
+    void aHundredLevelsIsTheDefaultBottleCap() {
+        assertEquals(30970, SurvivalLogic.xpPointsForLevel(100));
+        assertEquals(SurvivalLogic.xpPointsForLevel(100), new SanctuaryConfig().xpBottleMaxPoints);
+    }
+
+    @Test
+    void levelForXpPointsInvertsTheVanillaCurve() {
+        for (int level = 0; level <= 300; level++) {
+            long at = SurvivalLogic.xpPointsForLevel(level);
+            assertEquals(level, SurvivalLogic.levelForXpPoints(at), "exactly level " + level);
+            if (level > 0) {
+                assertEquals(level - 1, SurvivalLogic.levelForXpPoints(at - 1), "one point short of " + level);
+            }
+        }
+        assertEquals(0, SurvivalLogic.levelForXpPoints(-5));
+        assertEquals(1 << 20, SurvivalLogic.levelForXpPoints(Long.MAX_VALUE)); // saturates, no overflow
+    }
+
+    @Test
+    void bottleDepositTakesEverythingUpToTheRoomLeft() {
+        assertEquals(500, SurvivalLogic.bottleDeposit(500, 0, 30970));         // all of it fits
+        assertEquals(30970, SurvivalLogic.bottleDeposit(100_000, 0, 30970));   // a new bottle stops at the cap
+        assertEquals(970, SurvivalLogic.bottleDeposit(5_000, 30_000, 30970));  // a top-up fills the room left
+        assertEquals(0, SurvivalLogic.bottleDeposit(5_000, 30970, 30970));     // full
+        assertEquals(0, SurvivalLogic.bottleDeposit(5_000, 40_000, 30970));    // over a lowered cap: nothing in
+        assertEquals(0, SurvivalLogic.bottleDeposit(0, 100, 30970));
+        assertEquals(0, SurvivalLogic.bottleDeposit(-3, 100, 30970));
+        assertEquals(Integer.MAX_VALUE, SurvivalLogic.bottleDeposit(Long.MAX_VALUE, 0, Integer.MAX_VALUE));
+    }
+
+    @Test
     void columnsWithinStartsAtTheTargetAndWorksOutward() {
         int[][] columns = SurvivalLogic.columnsWithin(4);
         assertEquals(49, columns.length);

@@ -442,6 +442,43 @@ is a third of a block off.
 When two orbs merge, the ball moves to the orb that absorbed the other and swells there. When an orb is
 collected, expires or is killed, its ball goes in the same tick. A ball is saved with its orb.
 
+### 7.4 XP orbs pass through hoppers and glass
+
+An XP orb passes through the blocks listed in `xpPassThrough` as if they were air. Two entries ship,
+each with its own switch:
+
+| Entry | Blocks | Live toggle | Why |
+|---|---|---|---|
+| `hopper` | hoppers | `xpPassThrough.hopper` | In vanilla an orb that lands on a hopper drops into its bowl and stays. Hoppers take items only, and the rim stands 5/16 of a block above the orb's feet: an orb cannot step up, and the pull toward a player beside it is weaker than gravity |
+| `glass` | glass, stained glass and their panes, but not tinted glass | `xpPassThrough.glass` | Glass keeps XP from a player on the other side. Tinted glass is left out on purpose: build with it where XP should stay |
+
+```json
+"xpPassThrough": {
+  "hopper": { "enabled": true, "blocks": ["minecraft:hopper"], "except": [] },
+  "glass": { "enabled": true, "blocks": ["#c:glass_blocks", "#c:glass_panes"], "except": ["minecraft:tinted_glass"] }
+}
+```
+
+`blocks` and `except` take block ids and block tags (a tag starts with `#`). An entry gives its blocks
+minus its own `except`, and orbs pass through every enabled entry's blocks together. To let orbs through
+another block, add it to an entry or add an entry of your own, then `/sanctuary reload`. An id or tag
+that cannot be used is named in the server log and skipped.
+
+| Where the orb is | Vanilla | Listed and switched on |
+|---|---|---|
+| dropped onto a hopper with air under it | rests in the bowl, 11/16 of a block up | falls through to the block below |
+| dropped onto a hopper on a chest | rests in the bowl | rests on the chest, inside the hopper, and leaves sideways toward a player within 8 blocks |
+| on a glass floor | rests on it | falls through to the block below |
+| behind a glass wall, a player within 8 blocks on the other side | pressed against the glass | flies through to the player |
+
+Only orbs pass: an item is still collected by the hopper, a player or mob still stands on a hopper or
+on glass, and a hopper minecart stops an orb as before. An orb already resting on a listed block drops
+through when its entry is switched on.
+
+The client moves orbs itself between the server's position updates (one a second) and still treats
+these blocks as solid, so an orb can be drawn pausing on one before it shows on the other side. Where
+the orb is, and who collects it, is the server's.
+
 ---
 
 ## 8. Equipment, armor & enchantments
@@ -532,6 +569,7 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `xpBottlingEnabled` / `xpBottleChargeEnabled` / `xpBottleMaxPoints` | true / true / 30970 | §7.2 — the cap is in XP points. Players are told how by the `xp_bottling` guide letter (SERVER-GUIDE) |
 | `bigOrbBallEnabled` / `bigOrbMinPoints` / `bigOrbBallScale` / `bigOrbBallGrowth` / `bigOrbBallMaxScale` | true / 2477 / 0.4 / 0.333 / 1.5 | §7.3 — live keys `bigOrbBall` (toggle) and `bigOrbBall.minPoints`, `.scale`, `.growth`, `.maxScale` |
 | `bigOrbBallOffsetY` / `bigOrbBallItem` / `bigOrbBallGlint` | −0.27 / `minecraft:slime_ball` / true | §7.3 — the look. Live keys `bigOrbBall.offsetY` and `bigOrbBall.glint` (toggle); the item is set in the file, and an id the game does not have draws the slime ball |
+| `xpPassThrough` | entries `hopper` and `glass`, both on | §7.4 — the blocks XP orbs pass through. Live toggles `xpPassThrough.hopper` and `xpPassThrough.glass`; blocks and further entries are set in the file, then `/sanctuary reload` |
 | `achievementMinPlayMinutes` | 30 | minutes played before achievement rewards are mailed; earlier ones wait (0 = at once) |
 | `achievementFrameRewards.{task,goal,challenge}` | 2 emeralds / 1 diamond / 3 diamonds | mailed for every advancement announced in chat, by its frame; an empty list pays nothing — [achievements](SERVER-GUIDE.md#achievements-and-rewards-rewards-need-postbox-016) |
 | `achievementRewards` | 9 entries | rewards for single advancements, paid instead of the frame's |

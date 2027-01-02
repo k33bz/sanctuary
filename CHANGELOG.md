@@ -87,6 +87,20 @@ ball's volume follows the points. Cosmetic only: the orb, what it pays and how i
   ball left after collection, expiry or a kill; the pair survives a restart; the Nether; every knob.
   How it looks in a real client was not seen: the bot has no renderer.
 
+## 0.8.22.1
+
+**A milestone heart arrives filled.** Reaching level 10, 25, 50 and so on raises maximum health by one heart.
+That heart came empty, so regen healed it within a second and charged 4 XP. Anyone who had crossed the
+milestone by less than that, mining coal for instance, fell back a level, lost the heart and started over,
+which looked like a level cap at 9. The bonus health is now granted together with the heart, at no XP cost.
+Healing real damage costs what it did, and can still take a player back below a milestone.
+
+- On this line the fix arrived after 0.8.23.0 had merged and before any release of it, so `mod_version`
+  stays 0.8.23.0 and that version carries the fix, as it does on `main`.
+- Verified on 26.2: 367 unit tests, and a bot on a real server, 13/13. At full health on level 9 with
+  no progress, one more level leaves the bot on level 10 with 22 of 22 health and no XP charged; 4 points
+  of damage still cost 8 XP to heal; a relog hands out no health. The control run on a build without the fix, which ends back at level 9 with the heart gone, was on 26.3.
+
 ## 0.8.22.0
 
 **Players are told how to bottle XP: a new guide letter.** Needs Postbox, like all guide mail.

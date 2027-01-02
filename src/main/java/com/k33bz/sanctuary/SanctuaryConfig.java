@@ -295,10 +295,33 @@ public class SanctuaryConfig {
     public double bigOrbBallOffsetY = -0.27;
     public String bigOrbBallItem = "minecraft:slime_ball";
     public boolean bigOrbBallGlint = true;
-    // XP orbs pass through hoppers as if they were air. An orb that lands in a hopper's bowl sits
-    // there: hoppers take items only, and the rim keeps the orb from a player standing beside it.
-    // Only orbs, only hopper blocks: items, mobs and players meet the hopper as before.
-    public boolean xpThroughHoppersEnabled = true;
+    // XP orbs pass through the blocks listed here as if they were air. Each entry has its own
+    // switch. "blocks" and "except" take block ids ("minecraft:hopper") and block tags
+    // ("#c:glass_blocks"); an entry gives its blocks minus its own "except". To let orbs through
+    // another block, add it to an entry or add an entry of your own, then /sanctuary reload.
+    // Shipped: hoppers (an orb that lands in the bowl sits there, out of reach of a player beside
+    // it) and all glass and glass panes except tinted glass, which is left as the glass that holds
+    // XP. Only orbs pass: items, mobs and players meet these blocks as before.
+    public java.util.LinkedHashMap<String, XpPassGroup> xpPassThrough = defaultXpPassThrough();
+
+    public static class XpPassGroup {
+        public boolean enabled = true;
+        public List<String> blocks = new ArrayList<>();
+        public List<String> except = new ArrayList<>();
+    }
+
+    public static java.util.LinkedHashMap<String, XpPassGroup> defaultXpPassThrough() {
+        java.util.LinkedHashMap<String, XpPassGroup> out = new java.util.LinkedHashMap<>();
+        for (XpPassRules.Group shipped : XpPassRules.defaults()) {
+            XpPassGroup g = new XpPassGroup();
+            g.enabled = shipped.enabled();
+            g.blocks = new ArrayList<>(shipped.blocks());
+            g.except = new ArrayList<>(shipped.except());
+            out.put(shipped.name(), g);
+        }
+        return out;
+    }
+
     // The lava-cauldron temper (Raw Wild Membrane -> Wild Membrane) empties the lava cauldron back
     // to a plain cauldron, consuming the lava. Set false to keep the lava (temper is then free).
     public boolean beaconLavaConsumed = true;

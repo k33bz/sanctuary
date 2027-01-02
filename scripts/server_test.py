@@ -345,31 +345,39 @@ def run(s, results, has_repair):
     s.send("kill @e[type=minecraft:experience_orb]")
     check("orb ball: and goes with its orb", s.poll(ball % "", False, 10) is False and s.alive())
 
-    # An XP orb passes through a hopper. It takes two mixins: the hopper has no collision shape
-    # for an orb, and the orb's own is-my-box-clear checks are asked again for the orb. Dropping an
-    # orb also loads both targets, so a missed injection fails here. The rig is in the sky: a
-    # hopper four blocks above one stone.
+    # XP orbs pass through hoppers and glass (the xpPassThrough list). It takes two mixins: a
+    # listed block has no collision shape for an orb, and the orb's own is-my-box-clear checks are
+    # asked again for the orb. The list names fabric-api's glass tags, which only a real server
+    # has. The rig is in the sky: four columns, each a block four above one stone.
     s.send("kill @e[type=minecraft:experience_orb]")
-    s.send("forceload add 130 130")
+    s.send("forceload add 130 130 136 130")
     time.sleep(1)
-    s.send("setblock 130 199 130 minecraft:stone")
-    s.send("setblock 130 204 130 minecraft:hopper[facing=down]")
-    drop = "summon minecraft:experience_orb 130.5 206.5 130.5 {Value:5}"
-    at = "execute if entity @e[type=minecraft:experience_orb,x=130,y=%d,z=130,dx=0,dy=0,dz=0]"
-    s.send(drop)
-    check("hopper: an XP orb falls through it", s.poll(at % 200, True, 15) and s.alive())
+    rig = {130: "minecraft:hopper[facing=down]", 132: "minecraft:glass",
+           134: "minecraft:red_stained_glass_pane", 136: "minecraft:tinted_glass"}
+    for x, block in rig.items():
+        s.send(f"setblock {x} 199 130 minecraft:stone")
+        s.send(f"setblock {x} 204 130 {block}")
+    drop = "summon minecraft:experience_orb %d.5 206.5 130.5 {Value:5}"
+    at = "execute if entity @e[type=minecraft:experience_orb,x=%d,y=%d,z=130,dx=0,dy=0,dz=0]"
+    for x in rig:
+        s.send(drop % x)
+    check("xp pass: an XP orb falls through a hopper", s.poll(at % (130, 200), True, 15) and s.alive())
+    check("xp pass: and through glass and a stained glass pane",
+          s.poll(at % (132, 200), True, 15) and s.poll(at % (134, 200), True, 15))
+    check("xp pass: tinted glass still holds it", s.test(at % (136, 205)) and s.test(at % (136, 200)) is False)
     s.send('summon minecraft:item 130.5 206.5 130.5 {Item:{id:"minecraft:stone",count:1}}')
-    check("hopper: an item is still collected",
+    check("xp pass: a hopper still collects an item",
           s.poll('execute if block 130 204 130 minecraft:hopper{Items:[{id:"minecraft:stone"}]}', True, 15))
     s.send("kill @e[type=minecraft:experience_orb]")
-    s.send("sanctuary toggle xpThroughHoppers")
-    s.send(drop)
+    s.send("sanctuary toggle xpPassThrough.hopper")
+    s.send(drop % 130)
+    s.send(drop % 132)
     time.sleep(4)
-    check("hopper: with xpThroughHoppers off the orb sits in the bowl, as in vanilla",
-          s.test(at % 204) and s.test(at % 200) is False)
-    s.send("sanctuary toggle xpThroughHoppers")
-    check("hopper: and it drops out when the switch is turned back on",
-          s.poll(at % 200, True, 15) and s.alive())
+    check("xp pass: with the hopper entry off the orb sits in the bowl, and glass still lets one through",
+          s.test(at % (130, 204)) and s.test(at % (130, 200)) is False and s.test(at % (132, 200)))
+    s.send("sanctuary toggle xpPassThrough.hopper")
+    check("xp pass: it drops out when the entry is switched back on",
+          s.poll(at % (130, 200), True, 15) and s.alive())
     s.send("kill @e[type=minecraft:experience_orb]")
 
     # 8. The gathering world actually GENERATES. It runs on ~110 namespaced copies of vanilla

@@ -24,31 +24,48 @@ Loom 1.20 on Gradle 9.9.4.
 
 ## 0.8.24.0
 
-**XP orbs pass through hoppers.**
+**XP orbs pass through hoppers and glass.**
 
 An orb that landed on a hopper dropped into its bowl and stayed there. Hoppers take items only, and the
 bowl's rim stands 5/16 of a block above the orb's feet: an orb cannot step up, and the pull toward a
 player beside it is weaker than gravity. Over a farm with a hopper floor the XP sat in the bowls, out of
-reach from beside or below.
+reach from beside or below. Glass did the same from the side: an orb behind it pressed against the pane.
 
-A hopper block now has no collision shape for an XP orb (`xpThroughHoppersEnabled`, on by default; live
-toggle `xpThroughHoppers`). The orb falls through to whatever is under the hopper. Over a chest it comes
-to rest on the chest, inside the hopper, and leaves sideways toward a player within 8 blocks.
+The blocks in the new `xpPassThrough` config section have no collision shape for an XP orb. Two entries
+ship, each with its own switch:
 
-- **Only orbs, only hopper blocks.** Items are still collected, players and mobs still stand on a hopper,
-  and a hopper minecart or any other block stops an orb as before.
-- **Two places had to agree.** `HopperBlock` gains a `getCollisionShape` that answers "nothing" when the
-  asker is an orb; that is what movement uses. The orb also asks twice a tick whether its box is clear of
-  blocks, without saying who is asking. Overlapping a block it gets no gravity and is pushed out sideways
-  or up, so with the first change alone an orb would hang inside the hopper. When vanilla answers "not
-  clear", the question is now asked again for the orb itself. Vanilla's "clear" is never changed.
-- **An orb already sitting in a bowl drops out** when the switch is turned on: collision is worked out
-  every tick.
+- **`hopper`** (live toggle `xpPassThrough.hopper`): the orb falls through to whatever is under the
+  hopper. Over a chest it comes to rest on the chest, inside the hopper, and leaves sideways toward a
+  player within 8 blocks.
+- **`glass`** (live toggle `xpPassThrough.glass`): glass, stained glass and their panes. **Not tinted
+  glass**, which is left as the glass that holds XP. An orb flies through a glass wall to a player within
+  8 blocks, and falls through a glass floor.
+
+```json
+"xpPassThrough": {
+  "hopper": { "enabled": true, "blocks": ["minecraft:hopper"], "except": [] },
+  "glass": { "enabled": true, "blocks": ["#c:glass_blocks", "#c:glass_panes"], "except": ["minecraft:tinted_glass"] }
+}
+```
+
+- **More blocks are a file edit.** `blocks` and `except` take block ids and block tags (`#` first). Add a
+  block to an entry, or add an entry of your own, then `/sanctuary reload`. An id or tag that cannot be
+  used is named in the log and skipped. An existing `sanctuary.json` gains the section as shipped.
+- **Only orbs pass.** Items are still collected by a hopper, players and mobs still stand on hoppers and
+  glass, and a hopper minecart stops an orb as before.
+- **Two places had to agree.** Every entity collision asks a block state for its shape and says who is
+  asking; for an orb and a listed block the answer is now "nothing". The orb also asks twice a tick
+  whether its box is clear of blocks, without saying who is asking. Overlapping a block it gets no gravity
+  and is pushed out sideways or up, so with the first change alone an orb would hang inside a hopper.
+  When vanilla answers "not clear", the question is now asked again for the orb itself. Vanilla's "clear"
+  is never changed.
+- **An orb already resting on a listed block drops through** when its entry is switched on: collision is
+  worked out every tick.
 - **What a client draws.** The client moves orbs itself between the server's position updates (one a
-  second) and still treats the hopper as solid, so an orb can be drawn pausing in the bowl before it
-  shows below. Not seen in a real client: the checks below run on the server and through a bot.
-- **Checked on a real server.** `scripts/server_test.py` drops an orb and an item onto a hopper and
-  flips the switch. A bot run on Minecraft 26.4.1 passes 14 of 14 checks (the orb falls through; a player beside a hopper on a chest collects it; an item still lands in the hopper; a player still stands on it; switched off, the orb sits in the bowl and that player gets nothing; switched on again, it drops out), and 15 of 15 beside Lithium 0.27.1, Clumps 26.4.1.1 and ServerCore 1.6.2, which gmc101 runs.
+  second) and still treats these blocks as solid, so an orb can be drawn pausing on one before it shows
+  on the other side. Not seen in a real client: the checks below run on the server and through a bot.
+- **Checked on a real server.** `scripts/server_test.py` drops orbs onto a hopper, glass, a stained pane
+  and tinted glass, drops an item onto the hopper and flips a switch. A bot run on Minecraft 26.4.1 passes 27 of 27 checks (orbs fall through a hopper, glass and a stained pane; a player beside a hopper on a chest and one behind a glass wall collect theirs; tinted glass and an unlisted block hold; items and players meet the blocks as before; each switch turned off gives vanilla, and turned on again lets a resting orb through; a block added to the file passes after a reload), and 28 of 28 beside Lithium 0.27.1, Clumps 26.4.1.1, ServerCore 1.6.2 and FerriteCore 9.0.0, which gmc101 runs.
 
 ## 0.8.23.0
 

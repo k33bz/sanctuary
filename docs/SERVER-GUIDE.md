@@ -57,7 +57,8 @@ Sanctuary's own: `sanct_hatched`, `sanct_gen_best`, `sanct_toll`.
 | Endermen clone | `endermanClone` | world keeps its block; the enderman carries a copy |
 | The Restless | `restless` | underground insomnia visits — see [the Wilds](WILDS.md) |
 | Ball on a big XP orb | `bigOrbBall` | an orb holding 2,477 points or more wears a ball that grows with it — [sizes and knobs](MECHANICS.md#73-the-ball-on-a-big-orb) |
-| XP through hoppers | `xpThroughHoppers` | an XP orb passes through a hopper block instead of sitting in its bowl — [what changes](MECHANICS.md#74-xp-orbs-and-hoppers) |
+| XP through hoppers | `xpPassThrough.hopper` | an XP orb passes through a hopper instead of sitting in its bowl — [what changes](MECHANICS.md#74-xp-orbs-pass-through-hoppers-and-glass) |
+| XP through glass | `xpPassThrough.glass` | an XP orb passes through glass, stained glass and their panes, but not tinted glass. More blocks can be listed in `xpPassThrough` |
 
 The ball is an `item_display` tagged `sanctuary_orb_ball`. Sanctuary removes any it finds without an orb.
 If the mod is taken out while balls exist, they stay: `kill @e[tag=sanctuary_orb_ball]` clears them.

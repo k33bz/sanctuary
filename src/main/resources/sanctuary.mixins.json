@@ -27,7 +27,7 @@
     "FireBurnMixin",
     "ThrownEggHatchMixin",
     "ThrownXpBottleMixin",
-    "HopperBlockMixin",
+    "BlockStateCollisionMixin",
     "ExperienceOrbMixin",
     "PlayerLevelMixin"
   ],

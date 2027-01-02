@@ -325,6 +325,26 @@ def run(s, results, has_repair):
           s.test("execute if entity @e[type=minecraft:experience_orb,x=120,y=-60,z=120,distance=..12]")
           and s.test(orb % 307) is False)
 
+    # An orb holding more than the client can show wears a ball (an item_display riding it). The
+    # summon and the resize behind it are command text built in Java, which fails silently, so only
+    # a real server shows a typo in either. 2,477 points is scale 0.4; four times that is 0.64.
+    here = "x=120,y=-60,z=120,distance=..12"
+    ball = "execute if entity @e[type=minecraft:item_display,tag=sanctuary_orb_ball," + here + "%s]"
+    sized = ",nbt={transformation:{scale:[%sf,%sf,%sf]}}"
+    s.send("kill @e[type=minecraft:experience_orb]")
+    s.send("summon minecraft:experience_orb 120.5 -59.0 120.5 {Value:2476}")
+    time.sleep(2)
+    check("orb ball: an orb the client can still draw gets none", s.test(ball % "") is False)
+    s.send("kill @e[type=minecraft:experience_orb]")
+    s.send("summon minecraft:experience_orb 120.5 -59.0 120.5 {Value:2477}")
+    check("orb ball: an orb of 2,477 points gets a ball as wide as the largest vanilla orb",
+          s.poll(ball % (sized % ("0.4", "0.4", "0.4")), True, 10) and s.alive())
+    s.send("data merge entity @e[type=minecraft:experience_orb," + here + ",limit=1] {Value:9908}")
+    check("orb ball: it grows when the orb holds more",
+          s.poll(ball % (sized % ("0.64", "0.64", "0.64")), True, 10))
+    s.send("kill @e[type=minecraft:experience_orb]")
+    check("orb ball: and goes with its orb", s.poll(ball % "", False, 10) is False and s.alive())
+
     # 8. The gathering world actually GENERATES. It runs on ~110 namespaced copies of vanilla
     #    worldgen (scripts/check_worldgen.py); a wrong copy boots fine and only fails when a chunk
     #    is built, so build some far from spawn (fresh terrain) and require the bedrock floor that

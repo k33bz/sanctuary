@@ -26,9 +26,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           jar=$(ls build/libs/*.jar | grep -v sources | head -1)
+          # The notes are this version's CHANGELOG.md entry. publish.yml reads them back from the
+          # release, so Modrinth shows the same text.
+          if python3 scripts/release_notes.py "${GITHUB_REF_NAME}" > notes.md; then
+            notes=(--notes-file notes.md)
+          else
+            echo "::warning::CHANGELOG.md has no entry for ${GITHUB_REF_NAME}; using generated notes"
+            notes=(--generate-notes)
+          fi
           gh release create "${GITHUB_REF_NAME}" "$jar" \
             --title "Sanctuary ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            "${notes[@]}"
       # GitHub starts no workflow for a release made with the built-in token, so publish.yml is
       # dispatched here. --ref: run the publish.yml of the tagged commit, not the default branch's.
       - name: Publish to Modrinth

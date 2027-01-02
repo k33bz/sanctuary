@@ -227,6 +227,14 @@ public class Sanctuary implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(OrbBalls::tick);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED
                 .register(server -> OrbBalls.clear());
+        // XP orbs pass through the blocks in xpPassThrough (hoppers and glass as shipped). The list
+        // names tags, so it is worked out once the server has them and again when datapacks reload.
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED
+                .register(server -> XpPassThrough.refresh());
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.END_DATA_PACK_RELOAD
+                .register((server, resources, success) -> XpPassThrough.refresh());
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED
+                .register(server -> XpPassThrough.clear());
         // Achievements: reward parcels for completed advancements (via Postbox's outbox).
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED
                 .register(Achievements::reset);

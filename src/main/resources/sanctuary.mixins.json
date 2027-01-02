@@ -26,6 +26,8 @@
     "FireBurnMixin",
     "ThrownEggHatchMixin",
     "ThrownXpBottleMixin",
+    "BlockStateCollisionMixin",
+    "ExperienceOrbMixin",
     "PlayerLevelMixin"
   ],
   "injectors": {

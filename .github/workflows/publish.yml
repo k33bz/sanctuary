@@ -3,7 +3,9 @@ name: publish
 # Publishes the mod jar to Modrinth: dispatched by release.yml for a pushed tag, or when a release
 # is published by hand.
 # Manual backfill: Actions -> publish -> Run workflow, enter an existing tag.
-# Requires the MODRINTH_TOKEN repo secret (PAT with the "Create versions" scope).
+# Requires the MODRINTH_TOKEN repo secret, a Modrinth PAT. Publishing uses its "Create versions"
+# scope. The token also has "Write to version data" and "Delete a version", which this workflow
+# does not use: they are for correcting or removing a version that is already published.
 
 on:
   release:

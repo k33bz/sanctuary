@@ -184,6 +184,14 @@ public final class SanctuaryCommands {
         bool("riftReset", () -> cfg().riftResetEnabled, b -> cfg().riftResetEnabled = b);
         bool("riftResetRestore", () -> cfg().riftResetRestoreFromSnapshot, b -> cfg().riftResetRestoreFromSnapshot = b);
         bool("riftResetCountdown", () -> cfg().riftResetCountdown, b -> cfg().riftResetCountdown = b);
+        // Big-orb ball. The item (bigOrbBallItem) is text, so it is changed in the file and reloaded.
+        bool("bigOrbBall", () -> cfg().bigOrbBallEnabled, b -> cfg().bigOrbBallEnabled = b);
+        bool("bigOrbBall.glint", () -> cfg().bigOrbBallGlint, b -> cfg().bigOrbBallGlint = b);
+        num("bigOrbBall.minPoints", () -> cfg().bigOrbMinPoints, v -> cfg().bigOrbMinPoints = (int) Math.round(v), 1, 10_000_000);
+        num("bigOrbBall.scale", () -> cfg().bigOrbBallScale, v -> cfg().bigOrbBallScale = v, 0.05, 4);
+        num("bigOrbBall.growth", () -> cfg().bigOrbBallGrowth, v -> cfg().bigOrbBallGrowth = v, 0, 1);
+        num("bigOrbBall.maxScale", () -> cfg().bigOrbBallMaxScale, v -> cfg().bigOrbBallMaxScale = v, 0.05, 8);
+        num("bigOrbBall.offsetY", () -> cfg().bigOrbBallOffsetY, v -> cfg().bigOrbBallOffsetY = v, -2, 2);
         bool("nightEvents", () -> cfg().nightEvents.enabled, b -> cfg().nightEvents.enabled = b);
         num("nightEvents.weight.ordinary", () -> cfg().nightEvents.ordinary.weight, v -> cfg().nightEvents.ordinary.weight = (int) Math.round(v), 0, 1000);
         num("nightEvents.weight.blood_moon", () -> cfg().nightEvents.blood_moon.weight, v -> cfg().nightEvents.blood_moon.weight = (int) Math.round(v), 0, 1000);

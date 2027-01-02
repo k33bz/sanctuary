@@ -222,6 +222,11 @@ public class Sanctuary implements ModInitializer {
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
                 (handler, sender, server) -> GuideMail.onJoin(handler.player));
         ServerTickEvents.END_SERVER_TICK.register(GuideMail::tick);
+        // Big-orb ball: an orb holding more than the top sprite shows wears a ball that grows with it.
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> OrbBalls.onLoad(entity));
+        ServerTickEvents.END_SERVER_TICK.register(OrbBalls::tick);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED
+                .register(server -> OrbBalls.clear());
         // Achievements: reward parcels for completed advancements (via Postbox's outbox).
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED
                 .register(Achievements::reset);

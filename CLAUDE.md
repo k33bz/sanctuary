@@ -121,7 +121,8 @@ Packages under `com.k33bz.sanctuary`:
   guarantees a non-suffocating landing and grants immunity while the choice dialog is open),
   `DangerClock` (world-danger ages only while players are **online** — an occupied-time clock,
   so idle/pregen no longer ages it), `StartingKit` (first-join traveller's kit), feral eggs,
-  `DialogInputs`, stat boards, AFK tracking.
+  `DialogInputs`, stat boards, AFK tracking, `OrbBalls` (an XP orb above the top sprite's 2,477
+  points wears an `item_display` ball that grows with it; maths in the pure `OrbBallLogic`).
 - **anchor/** — sanctuary anchors: `AnchorState` (persisted to
   `config/sanctuary_anchors.json`), fuel/upkeep, cap progression via Warden kills
   (`AnchorCapRules`), the Wild Essence → Wild Membrane → Sanctuary Crystal crafting chain

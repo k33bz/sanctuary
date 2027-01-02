@@ -178,6 +178,8 @@ destroyed player inventories for 19 hours. Assert the behavior that matters, and
 - Keep `main` and `26.1` at parity: ship a feature on one, port it to the other, and confirm
   **both** branches are CI-green before considering it done.
 - Tagging `v*` triggers the GitHub release workflow; publishing a release pushes to Modrinth.
+  The release notes, and so the Modrinth changelog, are that version's `CHANGELOG.md` entry
+  (`scripts/release_notes.py`), so players read the entry as it is written.
 - Docs are layered: `SPEC.md` (design intent) → `docs/MECHANICS.md` (every formula, with
   worked examples — update it when you change a formula) → per-feature docs
   (`docs/VITALITY.md`, `WILDS.md`, `ANCHORS.md`, `FERAL-EGGS.md`, `DEATH-AND-GRAVES.md`,

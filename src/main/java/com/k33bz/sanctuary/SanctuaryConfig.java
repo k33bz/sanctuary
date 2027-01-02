@@ -280,6 +280,21 @@ public class SanctuaryConfig {
     // that already exist keep paying out when this is switched off.
     public boolean xpBottleChargeEnabled = true;
     public int xpBottleMaxPoints = 30970;
+    // Big-orb ball: the client draws every orb the same size and stops changing its sprite at 2477
+    // points, so an orb holding more (Clumps merges, a thrown charged bottle) wears a ball that grows
+    // with it. scale = bigOrbBallScale x (points / bigOrbMinPoints) ^ bigOrbBallGrowth, capped at
+    // bigOrbBallMaxScale. The scale is the display's, in blocks; the slime ball's sprite fills 3/4 of
+    // it, and 0.4 makes it as wide as the largest vanilla orb. bigOrbBallOffsetY slides the ball from
+    // where a rider sits (half a block above the orb's feet) down onto the orb's sprite. Cosmetic: the
+    // orb and what it pays are untouched. Leftovers: kill @e[tag=sanctuary_orb_ball].
+    public boolean bigOrbBallEnabled = true;
+    public int bigOrbMinPoints = 2477;
+    public double bigOrbBallScale = 0.4;
+    public double bigOrbBallGrowth = 0.333;
+    public double bigOrbBallMaxScale = 1.5;
+    public double bigOrbBallOffsetY = -0.27;
+    public String bigOrbBallItem = "minecraft:slime_ball";
+    public boolean bigOrbBallGlint = true;
     // The lava-cauldron temper (Raw Wild Membrane -> Wild Membrane) empties the lava cauldron back
     // to a plain cauldron, consuming the lava. Set false to keep the lava (temper is then free).
     public boolean beaconLavaConsumed = true;

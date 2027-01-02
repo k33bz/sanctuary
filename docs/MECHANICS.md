@@ -408,6 +408,40 @@ any orb. It does not stack and is refused by the Sanctuary Crystal recipe.
 Worked example: at level 30 (1,395 points) a sneak-use makes a bottle of 1,395 and leaves level 0. At
 level 120 (47,520 points) the bottle takes 30,970 and the player keeps 16,550, which is level 77.
 
+### 7.3 The ball on a big orb
+
+The client draws every XP orb in the same 0.3-block square and only swaps between eleven sprites, the
+last from 2,477 points up. An orb that holds more (orbs merged by Clumps, a thrown Charged Bottle) cannot
+look any bigger by itself, so it wears a ball: an `item_display` riding the orb, redrawn within 5 ticks
+of the orb's points changing and swelling over 10 ticks.
+
+```
+points = orb value                 with Clumps, which folds a merge into the value
+       = orb value × orb count     without it (vanilla stacks equal orbs in one entity)
+scale  = min(bigOrbBallMaxScale, bigOrbBallScale × (points / bigOrbMinPoints) ^ bigOrbBallGrowth)
+```
+
+No ball below `bigOrbMinPoints`. The scale is the display's, in blocks, rounded to 0.02; the slime ball's
+sprite fills three quarters of it. With the default growth of 0.333 the ball's volume follows the points.
+
+| Points | Scale | Ball width | |
+|--------|-------|------------|---|
+| 2,476 | — | — | the largest vanilla sprite, 0.30 blocks |
+| 2,477 | 0.40 | 0.30 blocks | same width as that sprite |
+| 4,954 | 0.50 | 0.38 blocks | two such orbs merged |
+| 10,000 | 0.64 | 0.48 blocks | |
+| 30,970 | 0.92 | 0.69 blocks | a full Charged Bottle: 2.3 times the width |
+| 131,000 and up | 1.50 | 1.13 blocks | the cap |
+
+The orb is untouched: it still shows inside or beside the ball, pays the same and merges the same. A
+rider sits half a block above the orb's feet and the orb's sprite is lower, so the ball is slid down by
+`bigOrbBallOffsetY` (−0.27). That offset turns with the camera, so the ball is centred on the orb when
+seen from about 30° above and sits up to 0.06 blocks off between level and 45°; from straight above it
+is a third of a block off.
+
+When two orbs merge, the ball moves to the orb that absorbed the other and swells there. When an orb is
+collected, expires or is killed, its ball goes in the same tick. A ball is saved with its orb.
+
 ---
 
 ## 8. Equipment, armor & enchantments
@@ -496,6 +530,8 @@ state silently. The glyph is `☠` (U+2620); emoji are not in Minecraft's font.
 | `breathEnabled` / `oxygenPerLevel` / `oxygenMax` | true / 1.0 / 1000 | §7 |
 | `lethalSaveEnabled` / `lethalSaveLevelsPerDamage` / `lethalSaveMinLevels` / `lethalSaveReviveHealth` | true / 0.5 / 1 / 2.0 | §7 |
 | `xpBottlingEnabled` / `xpBottleChargeEnabled` / `xpBottleMaxPoints` | true / true / 30970 | §7.2 — the cap is in XP points. Players are told how by the `xp_bottling` guide letter (SERVER-GUIDE) |
+| `bigOrbBallEnabled` / `bigOrbMinPoints` / `bigOrbBallScale` / `bigOrbBallGrowth` / `bigOrbBallMaxScale` | true / 2477 / 0.4 / 0.333 / 1.5 | §7.3 — live keys `bigOrbBall` (toggle) and `bigOrbBall.minPoints`, `.scale`, `.growth`, `.maxScale` |
+| `bigOrbBallOffsetY` / `bigOrbBallItem` / `bigOrbBallGlint` | −0.27 / `minecraft:slime_ball` / true | §7.3 — the look. Live keys `bigOrbBall.offsetY` and `bigOrbBall.glint` (toggle); the item is set in the file, and an id the game does not have draws the slime ball |
 | `achievementMinPlayMinutes` | 30 | minutes played before achievement rewards are mailed; earlier ones wait (0 = at once) |
 | `achievementFrameRewards.{task,goal,challenge}` | 2 emeralds / 1 diamond / 3 diamonds | mailed for every advancement announced in chat, by its frame; an empty list pays nothing — [achievements](SERVER-GUIDE.md#achievements-and-rewards-rewards-need-postbox-016) |
 | `achievementRewards` | 9 entries | rewards for single advancements, paid instead of the frame's |

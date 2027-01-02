@@ -345,6 +345,33 @@ def run(s, results, has_repair):
     s.send("kill @e[type=minecraft:experience_orb]")
     check("orb ball: and goes with its orb", s.poll(ball % "", False, 10) is False and s.alive())
 
+    # An XP orb passes through a hopper. It takes two mixins: the hopper has no collision shape
+    # for an orb, and the orb's own is-my-box-clear checks are asked again for the orb. Dropping an
+    # orb also loads both targets, so a missed injection fails here. The rig is in the sky: a
+    # hopper four blocks above one stone.
+    s.send("kill @e[type=minecraft:experience_orb]")
+    s.send("forceload add 130 130")
+    time.sleep(1)
+    s.send("setblock 130 199 130 minecraft:stone")
+    s.send("setblock 130 204 130 minecraft:hopper[facing=down]")
+    drop = "summon minecraft:experience_orb 130.5 206.5 130.5 {Value:5}"
+    at = "execute if entity @e[type=minecraft:experience_orb,x=130,y=%d,z=130,dx=0,dy=0,dz=0]"
+    s.send(drop)
+    check("hopper: an XP orb falls through it", s.poll(at % 200, True, 15) and s.alive())
+    s.send('summon minecraft:item 130.5 206.5 130.5 {Item:{id:"minecraft:stone",count:1}}')
+    check("hopper: an item is still collected",
+          s.poll('execute if block 130 204 130 minecraft:hopper{Items:[{id:"minecraft:stone"}]}', True, 15))
+    s.send("kill @e[type=minecraft:experience_orb]")
+    s.send("sanctuary toggle xpThroughHoppers")
+    s.send(drop)
+    time.sleep(4)
+    check("hopper: with xpThroughHoppers off the orb sits in the bowl, as in vanilla",
+          s.test(at % 204) and s.test(at % 200) is False)
+    s.send("sanctuary toggle xpThroughHoppers")
+    check("hopper: and it drops out when the switch is turned back on",
+          s.poll(at % 200, True, 15) and s.alive())
+    s.send("kill @e[type=minecraft:experience_orb]")
+
     # 8. The gathering world actually GENERATES. It runs on ~110 namespaced copies of vanilla
     #    worldgen (scripts/check_worldgen.py); a wrong copy boots fine and only fails when a chunk
     #    is built, so build some far from spawn (fresh terrain) and require the bedrock floor that

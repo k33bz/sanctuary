@@ -154,7 +154,9 @@ Packages under `com.k33bz.sanctuary`:
 - **mixin/** — every mixin must be listed in `src/main/resources/sanctuary.mixins.json`;
   field access is opened via `sanctuary.accesswidener`. Damage mitigation and world-danger
   scaling live in `LivingEntityDamageMixin`; spawn buffs in `MobFinalizeSpawnMixin` /
-  `NaturalSpawnerMixin`.
+  `NaturalSpawnerMixin`. XP orbs pass through hoppers in two halves that must both hold:
+  `HopperBlockMixin` (no collision shape for an orb) and `ExperienceOrbMixin` (the orb's own
+  is-my-box-clear checks in `tick`).
 
 Dependencies: sgui and fabric-permissions-api are bundled via `include(...)`. Flan is
 `compileOnly` and gated at runtime on `isModLoaded` in `FlanIntegration` — keep it optional.

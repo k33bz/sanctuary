@@ -295,6 +295,10 @@ public class SanctuaryConfig {
     public double bigOrbBallOffsetY = -0.27;
     public String bigOrbBallItem = "minecraft:slime_ball";
     public boolean bigOrbBallGlint = true;
+    // XP orbs pass through hoppers as if they were air. An orb that lands in a hopper's bowl sits
+    // there: hoppers take items only, and the rim keeps the orb from a player standing beside it.
+    // Only orbs, only hopper blocks: items, mobs and players meet the hopper as before.
+    public boolean xpThroughHoppersEnabled = true;
     // The lava-cauldron temper (Raw Wild Membrane -> Wild Membrane) empties the lava cauldron back
     // to a plain cauldron, consuming the lava. Set false to keep the lava (temper is then free).
     public boolean beaconLavaConsumed = true;

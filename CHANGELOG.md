@@ -22,6 +22,34 @@ Loom 1.20 on Gradle 9.9.4.
   gathering-world chunk generation, heal report, no mixin/tick/entrypoint errors). Flan has no 26.4.1
   build, so that integration was not exercised.
 
+## 0.8.24.0
+
+**XP orbs pass through hoppers.**
+
+An orb that landed on a hopper dropped into its bowl and stayed there. Hoppers take items only, and the
+bowl's rim stands 5/16 of a block above the orb's feet: an orb cannot step up, and the pull toward a
+player beside it is weaker than gravity. Over a farm with a hopper floor the XP sat in the bowls, out of
+reach from beside or below.
+
+A hopper block now has no collision shape for an XP orb (`xpThroughHoppersEnabled`, on by default; live
+toggle `xpThroughHoppers`). The orb falls through to whatever is under the hopper. Over a chest it comes
+to rest on the chest, inside the hopper, and leaves sideways toward a player within 8 blocks.
+
+- **Only orbs, only hopper blocks.** Items are still collected, players and mobs still stand on a hopper,
+  and a hopper minecart or any other block stops an orb as before.
+- **Two places had to agree.** `HopperBlock` gains a `getCollisionShape` that answers "nothing" when the
+  asker is an orb; that is what movement uses. The orb also asks twice a tick whether its box is clear of
+  blocks, without saying who is asking. Overlapping a block it gets no gravity and is pushed out sideways
+  or up, so with the first change alone an orb would hang inside the hopper. When vanilla answers "not
+  clear", the question is now asked again for the orb itself. Vanilla's "clear" is never changed.
+- **An orb already sitting in a bowl drops out** when the switch is turned on: collision is worked out
+  every tick.
+- **What a client draws.** The client moves orbs itself between the server's position updates (one a
+  second) and still treats the hopper as solid, so an orb can be drawn pausing in the bowl before it
+  shows below. Not seen in a real client: the checks below run on the server and through a bot.
+- **Checked on a real server.** `scripts/server_test.py` drops an orb and an item onto a hopper and
+  flips the switch. A bot run on Minecraft 26.4.1 passes 14 of 14 checks (the orb falls through; a player beside a hopper on a chest collects it; an item still lands in the hopper; a player still stands on it; switched off, the orb sits in the bowl and that player gets nothing; switched on again, it drops out), and 15 of 15 beside Lithium 0.27.1, Clumps 26.4.1.1 and ServerCore 1.6.2, which gmc101 runs.
+
 ## 0.8.23.0
 
 **A big XP orb looks big: it wears a ball that grows with what it holds.**

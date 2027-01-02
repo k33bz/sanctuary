@@ -371,7 +371,7 @@ Only applies in scaling dimensions.
 |--------|--------------------|-------|
 | **Regen** (1) | heal 2 HP/s while hurt; cost = `ceil(heal · 2)` XP points | drains XP, never levels below 0; vanilla food regen still applies |
 | **Armor** (2) | `min(0.25 · level, 20)` armor points | real armor icons; vanilla reduction ≈ `armor/25` → 80% at the level-80 cap |
-| **Hearts** (5a) | +2 HP (1 heart) per milestone reached | milestones: 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 |
+| **Hearts** (5a) | +2 HP (1 heart) per milestone reached; a new heart arrives filled, at no XP cost | milestones: 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 |
 | **Shield** (5b) | absorption = `min((level − M)/M, 2.0) · maxHealth`, where M = highest milestone ≤ level | delivered as an infinite Absorption effect (4-HP steps); refills only after `max(1, 10 − milestones)` s out of combat |
 | **Breath** (6) | `OXYGEN_BONUS = min(1.0 · level, 1000)` | air lasts ≈ `(bonus+1)·15 s` — level 500 effectively cannot drown |
 | **Lethal save** (3) | survive a killing hit for `max(1, ceil(0.5 · damage))` levels, revive at 1 heart | only if affordable; otherwise death proceeds. Never for damage that bypasses invulnerability (void, `/kill`) |

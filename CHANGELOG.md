@@ -43,6 +43,50 @@ GitHub reads a `deployment_status` workflow from the *deployed commit*, not the 
 `badges-deploy.yml` only existed on `main`. It now lives on both `main` and `26.1` (identical copies)
 and uses the deployed commit's own badge scripts, falling back to `main`'s.
 
+## 0.8.23.0
+
+**A big XP orb looks big: it wears a ball that grows with what it holds.**
+
+The client draws every orb in the same 0.3-block square and only swaps between eleven sprites, the last
+from 2,477 points up. Clumps merges orbs into one and a thrown Charged Bottle leaves up to 30,970 points,
+and such an orb looked exactly like one of 2,477. Nothing server-side can make the orb itself larger: the
+renderer takes no size, and orbs have no `scale` attribute.
+
+An orb holding `bigOrbMinPoints` (2,477) or more now carries an `item_display` as a passenger: a slime
+ball with the enchantment glint, camera-facing, full bright. Its scale is
+`bigOrbBallScale × (points / bigOrbMinPoints) ^ bigOrbBallGrowth`, capped at `bigOrbBallMaxScale`:
+as wide as the largest vanilla orb at 2,477 points, 2.3 times that for a full Charged Bottle, so the
+ball's volume follows the points. Cosmetic only: the orb, what it pays and how it merges are untouched.
+
+- **It rides the orb.** The server sends an orb's position once a second and the client moves it in
+  between, so a display teleported to the server's position would drift off the orb the player sees. A
+  passenger is moved by the client with the orb it draws, and costs no packets.
+- **A merge is seen as the ball swelling.** The orb's points are looked at every 5 ticks and the ball
+  is resized over 10. A merge removes one of the two orbs, usually the older one, the one wearing the
+  ball: an orb looks for others on its first tick. On the first test run that ball vanished and a new
+  one appeared a moment later on the other orb. The ball is now handed to the orb that absorbed the
+  other, and swells there.
+- **No ball outlives its orb.** Collected, expired, killed or merged away: the ball goes in the same tick.
+  A ball is saved with its orb and comes back with it after a restart. One found without an orb is
+  removed. Only if the mod is taken out while balls exist do they stay: `kill @e[tag=sanctuary_orb_ball]`.
+- **Points are counted both ways.** Clumps folds a merge into the orb's value. Vanilla keeps equal orbs
+  in one entity as value × count, so without Clumps the count is multiplied in (`count` is opened in the
+  access widener). Vanilla merges few orbs, so without Clumps a broken full bottle leaves a dozen
+  2,477-point orbs, each with its own small ball.
+- **The ball sits on the orb's sprite only approximately.** A rider sits half a block above the orb's
+  feet and the sprite is lower, so the ball is slid down by `bigOrbBallOffsetY` (−0.27). That offset
+  turns with the camera: centred from about 30° above, up to 0.06 blocks off between level and 45°.
+- **Knobs.** `/sanctuary toggle bigOrbBall`, `/sanctuary toggle bigOrbBall.glint`, and
+  `/sanctuary set bigOrbBall.minPoints | .scale | .growth | .maxScale | .offsetY`; size and offset changes
+  redraw the balls already out. The item is `bigOrbBallItem` in the file; an id the game does not have
+  draws the slime ball. Formula and size table: `docs/MECHANICS.md` §7.3.
+- Verified on 26.2: 365 unit tests (12 new: sizes, points, knob mistakes, and the two commands read
+  back through Minecraft's own NBT parser). On a real server with a bot, 39/39, without Clumps (the
+  Clumps run, 43/43, was on 26.4.1): no ball at 2,476 points and one at 2,477; the bot is sent the
+  display and told it rides the orb; the ball follows the orb's count; the orb still pays in full; no
+  ball left after collection, expiry or a kill; the pair survives a restart; the Nether; every knob.
+  How it looks in a real client was not seen: the bot has no renderer.
+
 ## 0.8.22.0
 
 **Players are told how to bottle XP: a new guide letter.** Needs Postbox, like all guide mail.

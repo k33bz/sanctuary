@@ -17,3 +17,6 @@ accessible	field	net/minecraft/world/level/chunk/storage/SectionStorage	simpleRe
 
 # Graves: a player and the grave store are written together whenever items move between them.
 accessible	method	net/minecraft/server/players/PlayerList	save	(Lnet/minecraft/server/level/ServerPlayer;)V
+
+# Big-orb ball: vanilla stacks equal orbs in one entity as value x count, so the total needs the count.
+accessible	field	net/minecraft/world/entity/ExperienceOrb	count	I

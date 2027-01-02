@@ -56,6 +56,10 @@ Sanctuary's own: `sanct_hatched`, `sanct_gen_best`, `sanct_toll`.
 | Creeper terrain mercy | `creeperTerrainProtection` | full entity damage; only player-placed doors + thresholds break |
 | Endermen clone | `endermanClone` | world keeps its block; the enderman carries a copy |
 | The Restless | `restless` | underground insomnia visits — see [the Wilds](WILDS.md) |
+| Ball on a big XP orb | `bigOrbBall` | an orb holding 2,477 points or more wears a ball that grows with it — [sizes and knobs](MECHANICS.md#73-the-ball-on-a-big-orb) |
+
+The ball is an `item_display` tagged `sanctuary_orb_ball`. Sanctuary removes any it finds without an orb.
+If the mod is taken out while balls exist, they stay: `kill @e[tag=sanctuary_orb_ball]` clears them.
 
 ## Login guard
 

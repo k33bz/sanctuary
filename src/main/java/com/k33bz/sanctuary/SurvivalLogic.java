@@ -111,6 +111,11 @@ public final class SurvivalLogic {
         return milestonesReached(level, milestones) * hpPerMilestone;
     }
 
+    /** Health that comes with newly gained bonus hearts, so they arrive filled; 0 when none were gained. */
+    public static float newHeartHealth(double bonusBefore, double bonusNow) {
+        return (float) Math.max(0.0, bonusNow - bonusBefore);
+    }
+
     /** System 2 (replacement) — vanilla armor points granted by level, capped. */
     public static double armorForLevel(int level, double perLevel, double max) {
         return Math.min(Math.max(0, level) * perLevel, max);

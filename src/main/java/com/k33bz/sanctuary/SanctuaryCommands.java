@@ -192,6 +192,12 @@ public final class SanctuaryCommands {
         num("bigOrbBall.growth", () -> cfg().bigOrbBallGrowth, v -> cfg().bigOrbBallGrowth = v, 0, 1);
         num("bigOrbBall.maxScale", () -> cfg().bigOrbBallMaxScale, v -> cfg().bigOrbBallMaxScale = v, 0.05, 8);
         num("bigOrbBall.offsetY", () -> cfg().bigOrbBallOffsetY, v -> cfg().bigOrbBallOffsetY = v, -2, 2);
+        // XP pass-through: the two shipped entries. Anything else in xpPassThrough is edited in the
+        // file and reloaded.
+        bool("xpPassThrough.hopper", () -> XpPassThrough.enabled(XpPassRules.HOPPER),
+                b -> XpPassThrough.setEnabled(XpPassRules.HOPPER, b));
+        bool("xpPassThrough.glass", () -> XpPassThrough.enabled(XpPassRules.GLASS),
+                b -> XpPassThrough.setEnabled(XpPassRules.GLASS, b));
         bool("nightEvents", () -> cfg().nightEvents.enabled, b -> cfg().nightEvents.enabled = b);
         num("nightEvents.weight.ordinary", () -> cfg().nightEvents.ordinary.weight, v -> cfg().nightEvents.ordinary.weight = (int) Math.round(v), 0, 1000);
         num("nightEvents.weight.blood_moon", () -> cfg().nightEvents.blood_moon.weight, v -> cfg().nightEvents.blood_moon.weight = (int) Math.round(v), 0, 1000);
@@ -1398,6 +1404,7 @@ public final class SanctuaryCommands {
                     + SanctuaryConfig.path() + " was not changed; fix it and reload again: " + why));
             return 0;
         }
+        XpPassThrough.refresh();
         ctx.getSource().sendSuccess(() -> Component.literal("Reloaded config from disk."), true);
         return 1;
     }
